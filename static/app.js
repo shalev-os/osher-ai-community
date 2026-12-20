@@ -180,7 +180,7 @@ function tabSet() {
 const threads = {local:tabSet(), openai:tabSet()};
 const tabbar = byId("chat-tabbar"), openTabs = byId("chat-tabs");
 const encoder = new TextEncoder();
-let pendingMessage = null, queuedMessage = null, pendingDelta = "", cloudStream = false;
+let pendingMessage = null, queuedMessage = null, pendingDelta = "", cloudStream = false, streamAbort = null;
 let mode = "openai", localEnabled = false, busy = false, session = false, saved = false, list = [], model = "Local model";
 const notices = {
   model_choice: "That model is not available in this workspace. Pick a model and try again.",
@@ -300,6 +300,8 @@ function clearSession(preserveTabs = false) {
   session = false;
   choicesReady = false;
   byId("model-toolbar").hidden = true;
+  streamAbort?.abort();
+  streamAbort = null;
   byId("choose-workspace").hidden = true;
   byId("use-models").hidden = true;
   byId("server-model-library").hidden = true;
@@ -342,9 +344,9 @@ async function request(path, payload) {
   if (!res.ok) throw Error(notices[result.error] || notices.provider);
   return result;
 }
-async function streamRequest(payload, onDelta) {
+async function streamRequest(payload, onDelta, signal) {
   const res = await fetch("./chats/stream", {
-    method:"POST", credentials:"same-origin", cache:"no-store", redirect:"manual",
+    method:"POST", credentials:"same-origin", cache:"no-store", redirect:"manual", signal,
     headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload),
   });
   if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) {
@@ -717,11 +719,14 @@ function updateControls() {
     byId("rename"), byId("delete"), byId("export"), ...savedList.querySelectorAll("button"), ...openTabs.querySelectorAll("button")]) {
     button.disabled = blocked;
   }
-  modelSelect.disabled = blocked || !choicesReady;
+  modelSelect.disabled = blocked || !choicesReady || !modelSelect.options?.length;
   renderModelChoiceLabel();
   const canCompose = session && (!choicesReady || !!modelSelect.value) && !current().unloaded && (!busy || (pendingMessage !== null && queuedMessage === null));
   send.disabled = !canCompose;
   promptBox.readOnly = !canCompose;
+  const stop = byId("stop-waiting");
+  stop.hidden = !session || streamAbort === null;
+  stop.disabled = streamAbort?.signal.aborted === true;
 }
 async function work(action, target = feedback) {
   if (!session || busy) return;
@@ -922,13 +927,15 @@ async function refreshChoices() {
       }
       groups.push(group);
     }
-    if (groups.length) {
+    if (Array.isArray(result.cloud) && Array.isArray(result.local)) {
       modelSelect.replaceChildren(...groups);
-      const desired = mode + ":" + modelSelection[mode];
-      modelSelect.value = desired;
+      modelSelect.value = mode + ":" + modelSelection[mode];
       if (!modelSelect.value) {
         // Require a fresh choice; never substitute another model or provider.
-        feedback.textContent = notices.model_choice;
+        feedback.textContent = groups.length ? notices.model_choice : "No models are available. Check the model library and try again.";
+      } else if (feedback.textContent === notices.model_choice ||
+                 feedback.textContent === "No models are available. Check the model library and try again.") {
+        feedback.textContent = "";
       }
     }
   } catch {
@@ -946,8 +953,9 @@ modelSelect.addEventListener("change", () => {
   const side = modelSelect.value.slice(0,colon), choice = modelSelect.value.slice(colon+1);
   if (!["local","openai"].includes(side) || (side === "local" && !localEnabled) || !choice) return;
   modelSelection[side] = choice;
-  renderModelChoiceLabel();
+  if (feedback.textContent === notices.model_choice) feedback.textContent = "";
   if (mode !== side) changeMode(side);
+  else updateControls();
 });
 empty.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => {
   if (busy || !session) return;
@@ -1012,6 +1020,11 @@ byId("export").addEventListener("click", () => work(async () => {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }));
+byId("stop-waiting").addEventListener("click", () => {
+  if (!session || !streamAbort || streamAbort.signal.aborted) return;
+  streamAbort.abort();
+  updateControls();
+});
 byId("composer").addEventListener("submit", (event) => {
   event.preventDefault();
   const content = promptBox.value.trim();
@@ -1027,6 +1040,7 @@ byId("composer").addEventListener("submit", (event) => {
   work(async () => {
     feedback.textContent = "";
     const thread = current();
+    let stopped = false;
     pendingMessage = content;
     pendingDelta = "";
     promptBox.value = "";
@@ -1038,8 +1052,21 @@ byId("composer").addEventListener("submit", (event) => {
         if (saved) {
           const payload = {mode, id:thread.id, message};
           if (choicesReady && modelSelection[mode]) payload.model = modelSelection[mode];
-          if (cloudStream && mode === "openai") result = await streamRequest(payload, showDelta);
-          else result = await request("chats/send", payload);
+          if (cloudStream && mode === "openai") {
+            if (typeof AbortController === "function") {
+              streamAbort = new AbortController();
+              updateControls();
+            }
+            try {
+              result = await streamRequest(payload, showDelta, streamAbort?.signal);
+            } catch (error) {
+              if (streamAbort?.signal.aborted && session) stopped = true;
+              throw error;
+            } finally {
+              streamAbort = null;
+              updateControls();
+            }
+          } else result = await request("chats/send", payload);
           thread.id = result.id;
         } else {
           const pending = {role:"user", content:message};
@@ -1058,13 +1085,18 @@ byId("composer").addEventListener("submit", (event) => {
       if (session) {
         promptBox.value = [pendingMessage,queuedMessage,promptBox.value].filter(Boolean).join("\n\n");
       }
-      throw error;
+      if (!stopped) throw error;
     } finally {
       pendingMessage = queuedMessage = null;
       pendingDelta = "";
       if (session) render();
     }
-    await updateSaved();
+    if (stopped) {
+      feedback.textContent = "Stopped waiting. The request may have already completed. Check your chat before resending the restored draft.";
+      try { await updateSaved(); } catch { /* keep stop feedback */ }
+    } else {
+      await updateSaved();
+    }
   });
 });
 let serverMode = false, serverPaused = null, serverBusy = false, serverSnapshot = null;

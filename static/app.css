@@ -468,3 +468,5 @@ html,body,.workspace{background-color:var(--header-solid)}
 .model-picker:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 #model-kind{color:var(--soft);font-size:.77rem;font-weight:650}
 @media(max-width:760px){#model-toolbar{gap:7px}}
+.compose-feedback{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#stop-waiting{font-size:.84rem;min-height:44px;background:var(--surface);margin-block:5px 0}

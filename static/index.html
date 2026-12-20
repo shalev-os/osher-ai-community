@@ -73,7 +73,8 @@
       <form id="composer">
         <label for="prompt" class="sr-only">Your message</label>
         <div class="entry"><textarea id="prompt" rows="2" maxlength="3500" placeholder="Message Osher AI…" required dir="auto"></textarea><button id="send" type="submit" aria-label="Send"><svg class="glyph" aria-hidden="true"><use href="#glyph-arrow"></use></svg></button></div>
-        <p id="feedback" class="feedback" role="status"></p>
+        <div class="compose-feedback"><button id="stop-waiting" type="button" hidden>Stop waiting</button>
+        <p id="feedback" class="feedback" role="status"></p></div>
         <p class="privacy" id="privacy">Send only what you’re comfortable sharing with OpenAI.</p>
       </form>
     </section>

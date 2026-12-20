@@ -144,4 +144,54 @@ async function testRestore() {
   assert.ok(!saved.includes("Private transcript") && !saved.includes("A title"));
 }
 
-(async () => { await test(false); await test(true); await test(false,true); await test(true,true); await testRestore(); console.log("Typing and sequential send: success, failure and draft recovery passed."); })().catch(e=>{console.error(e);process.exitCode=1;});
+async function testStopStream() {
+  const elems = new Map();
+  const el = (key) => { if (!elems.has(key)) elems.set(key,new Element()); return elems.get(key); };
+  const json = (data) => ({type:"basic",status:200,ok:true,json:async () => data});
+  let requests = 0, signalSeen;
+  const fetch = async (path, opts) => {
+    if (path === "./status") return json({demo:false,history:true,local_enabled:false,cloud_stream:true});
+    if (path === "./chats/list") return json({chats:[]});
+    assert.equal(path,"./chats/stream");
+    requests++;
+    signalSeen = opts.signal;
+    return {type:"basic",status:200,ok:true,headers:{get:()=>"application/x-ndjson"},body:{getReader:()=>{
+      let first = true;
+      return {
+        read: () => {
+          if (first) {
+            first = false;
+            return Promise.resolve({value:new TextEncoder().encode('{"delta":"partial"}\n')});
+          }
+          return new Promise((_,reject) => opts.signal.addEventListener("abort",() => reject(Error("stopped")),{once:true}));
+        },
+        cancel:async()=>{},releaseLock(){},
+      };
+    }}};
+  };
+  runInNewContext(readFileSync("static/app.js","utf8"),{
+    TextEncoder,TextDecoder,AbortController,document:{getElementById:el,querySelector:el,querySelectorAll:()=>[],
+      documentElement:el("documentElement"),addEventListener(){},createElement:()=>new Element(),createElementNS:()=>new Element(),createTextNode:(textContent)=>({textContent})},
+    window:{addEventListener(){}},navigator:{},matchMedia:()=>({matches:false,addEventListener(){}}),
+    localStorage:{getItem:()=>null},fetch,setTimeout,clearTimeout,setInterval:()=>0
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(el("stop-waiting").hidden,true);
+  const submit = () => el("composer").listeners.submit({preventDefault(){}});
+  el("prompt").value = "First draft";
+  submit();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(el("stop-waiting").hidden,false);
+  el("prompt").value = "Queued draft";
+  submit();
+  assert.equal(requests,1);
+  el("stop-waiting").listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(signalSeen.aborted,true);
+  assert.equal(requests,1);
+  assert.equal(el("prompt").value,"First draft\n\nQueued draft");
+  assert.match(el("feedback").textContent,/Stopped waiting/);
+  assert.equal(el("stop-waiting").hidden,true);
+}
+
+(async () => { await test(false); await test(true); await test(false,true); await test(true,true); await testRestore(); await testStopStream(); console.log("Typing and sequential send: success, failure and draft recovery passed."); })().catch(e=>{console.error(e);process.exitCode=1;});
