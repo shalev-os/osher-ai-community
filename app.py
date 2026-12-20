@@ -18,8 +18,10 @@ from urllib.parse import urlsplit
 
 from history import History, HistoryError
 from server_metrics import snapshot as host_snapshot
-from model_manager import ModelManager, ModelActionError
+from model_manager import CATALOG, ModelManager, ModelActionError
 
+CLOUD_DEFAULT = "gpt-5.4-mini"
+CLOUD_CHOICES = {CLOUD_DEFAULT:"GPT-5.4 mini", "gpt-5-mini":"GPT-5 mini", "gpt-5-nano":"GPT-5 nano"}
 LOCAL_MODELS = ("qwen3:1.7b", "qwen3:4b-instruct-2507-q4_K_M", "dicta-il/DictaLM-3.0-1.7B-Thinking:q4_k_m")
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -160,8 +162,8 @@ def openai_key(cfg):
     return key
 
 
-def openai_request(messages, *, streaming=False):
-    payload = {"model": "gpt-5.4-mini", "input": messages, "store": False, "max_output_tokens": 256}
+def openai_request(messages, *, streaming=False, model=CLOUD_DEFAULT):
+    payload = {"model": model, "input": messages, "store": False, "max_output_tokens": 256}
     if streaming:
         payload["stream"] = True
     return payload
@@ -171,7 +173,7 @@ def stream_openai(cfg, messages, on_delta):
     key = openai_key(cfg)
     req = urllib.request.Request(
         "https://api.openai.com/v1/responses",
-        json.dumps(openai_request(messages, streaming=True)).encode(),
+        json.dumps(openai_request(messages, streaming=True, model=cfg.get("cloud_model", CLOUD_DEFAULT))).encode(),
         {"Content-Type":"application/json","Accept":"text/event-stream","Authorization":"Bearer " + key},
         method="POST",
     )
@@ -244,7 +246,7 @@ def answer(cfg, mode, messages):
         result = response.get("message", {}).get("content", "")
     else:
         key = openai_key(cfg)
-        response = post("https://api.openai.com/v1/responses", openai_request(messages),
+        response = post("https://api.openai.com/v1/responses", openai_request(messages, model=cfg.get("cloud_model", CLOUD_DEFAULT)),
                         {"Authorization": "Bearer " + key}, timeout=40)
         result = "\n".join(part.get("text", "") for item in response.get("output", [])
                            for part in item.get("content", []) if part.get("type") == "output_text")
@@ -282,6 +284,52 @@ def handler(cfg, allowed, provider=answer, streaming_provider=stream_openai):
     model_manager = ModelManager(cfg["ollama"], state, cfg.get("local_model", LOCAL_MODELS[0]), HTTP) if state else None
     gate = threading.Lock()
     started = time.monotonic()
+    cloud_lock = threading.Lock()
+    cloud_cache = None
+
+    def cloud_catalog():
+        nonlocal cloud_cache
+        with cloud_lock:
+            if cloud_cache is not None and time.monotonic() < cloud_cache[0]:
+                return cloud_cache[1]
+            tags = {CLOUD_DEFAULT}
+            if not cfg["demo"]:
+                try:
+                    req = urllib.request.Request("https://api.openai.com/v1/models",
+                        headers={"Authorization": "Bearer " + openai_key(cfg)}, method="GET")
+                    with HTTP.open(req, timeout=5) as response:
+                        raw = response.read(MAX_RESULT + 1)
+                    if len(raw) <= MAX_RESULT:
+                        inventory = json.loads(raw).get("data")
+                        if isinstance(inventory,list):
+                            tags |= {m["id"] for m in inventory if isinstance(m,dict)
+                                     and isinstance(m.get("id"),str) and m["id"] in CLOUD_CHOICES}
+                except (Failure, OSError, ValueError, TypeError, AttributeError):
+                    pass
+            cloud_cache = (time.monotonic()+180, tags)
+            return tags
+
+    def chat_choices(payload):
+        if payload:
+            raise Failure(400, "request")
+        installed = []
+        if model_manager is not None and local_enabled:
+            installed = [{"id": m["tag"], "label": m["title"]}
+                         for m in model_manager.status()["catalog"] if m["installed"] is True]
+        return {"cloud":[{"id":k,"label":v} for k,v in CLOUD_CHOICES.items() if k in cloud_catalog()],
+                "local":installed, "default":CLOUD_DEFAULT}
+
+    def config_for_model(request, mode):
+        selected = request.get("model")
+        if "model" not in request:
+            return cfg
+        if not isinstance(selected,str) or not selected or len(selected)>160:
+            raise Failure(400,"model_choice")
+        if mode == "openai" and selected in CLOUD_CHOICES and selected in cloud_catalog():
+            return {**cfg,"cloud_model":selected}
+        if mode == "local" and selected in CATALOG:
+            return {**cfg,"local_model":selected}
+        raise Failure(400,"model_choice")
 
     def is_paused():
         if pause_file is None:
@@ -346,7 +394,7 @@ def handler(cfg, allowed, provider=answer, streaming_provider=stream_openai):
         chat_id = request.get("id")
         if path == "chats/list" and set(request) == {"mode"}:
             return {"chats": history.list(mode)}
-        if path in ("chats/send", "chats/stream") and set(request) == {"id", "mode", "message"}:
+        if path in ("chats/send", "chats/stream") and set(request) in ({"id","mode","message"},{"id","mode","message","model"}):
             if path == "chats/stream" and (on_delta is None or mode != "openai" or cfg["demo"]):
                 raise Failure(404, "path")
             if chat_id is not None and (not isinstance(chat_id, str) or not re.fullmatch(r"[a-f0-9]{32}", chat_id)):
@@ -354,6 +402,7 @@ def handler(cfg, allowed, provider=answer, streaming_provider=stream_openai):
             content = request["message"]
             pending = {"role": "user", "content": content}
             parse_prompt(json.dumps({"mode": mode, "messages": [pending]}).encode())
+            cfg_for_request = config_for_model(request, mode)
             admit()
             try:
                 old = history.read(chat_id, mode)["messages"] if chat_id else []
@@ -367,7 +416,7 @@ def handler(cfg, allowed, provider=answer, streaming_provider=stream_openai):
                     if sum(len(msg["content"].encode()) for msg in candidate) <= MAX_TEXT:
                         batch = candidate
                         break
-                result = streaming_provider(cfg, batch, on_delta) if on_delta else provider(cfg, mode, batch)
+                result = streaming_provider(cfg_for_request, batch, on_delta) if on_delta else provider(cfg_for_request, mode, batch)
                 return {"id": history.append(chat_id, mode, old, content, result), "answer": result}
             finally:
                 BUSY.release()
@@ -469,7 +518,7 @@ def handler(cfg, allowed, provider=answer, streaming_provider=stream_openai):
                 return self.error(403, "access")
             route = self.path.removeprefix(cfg["base"]) if self.path.startswith(cfg["base"]) else ""
             if route not in ("chat", "chats/list", "chats/read", "chats/rename", "chats/delete", "chats/send", "chats/stream", "server/status", "server/admission",
-                             "models/status", "models/plan", "models/approve"):
+                             "models/status", "models/plan", "models/approve", "models/choices"):
                 return self.error(404, "path")
             if self.headers.get_all("Origin") != [cfg["origin"]]:
                 return self.error(403, "origin")
@@ -492,6 +541,8 @@ def handler(cfg, allowed, provider=answer, streaming_provider=stream_openai):
                         raise Failure(400, "request")
                     if route == "chats/stream":
                         return self.emit_stream(request)
+                    if route == "models/choices":
+                        return self.emit(200, chat_choices(request), "application/json; charset=utf-8")
                     if route.startswith("models/"):
                         if model_manager is None:
                             raise Failure(404, "path")

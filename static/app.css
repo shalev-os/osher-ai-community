@@ -454,3 +454,9 @@ html,body,.workspace{background-color:var(--header-solid)}
 #models-catalog button{flex:none}
 #models-progress{width:100%;accent-color:var(--accent)}
 #workspace-picker .workspace-options:has(#use-models:not([hidden])){grid-template-columns:repeat(3,minmax(0,1fr))}
+
+#model-toolbar{justify-content:flex-start;gap:8px;padding-bottom:8px}
+#model-choice{min-width:0;max-width:min(100%,330px);height:44px;color:var(--fg);
+  background:var(--surface);border:1px solid var(--line);border-radius:10px;font-family:inherit;font-size:16px;font-weight:500;padding:4px 8px}
+#model-kind{color:var(--soft);font-size:.77rem;font-weight:650}
+@media(max-width:760px){#model-toolbar{gap:7px}#model-choice{flex:1;max-width:none}}

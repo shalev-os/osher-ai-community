@@ -28,6 +28,7 @@ async function test(fail, queue = false) {
   const json = (data, ok=true) => ({type:"basic",status:ok?200:502,ok,json:async () => data});
   const fetch = (path, request) => {
     if (path === "./status") return Promise.resolve(json({demo:false,history:true,local_enabled:false}));
+    if (path === "./models/choices") return Promise.resolve(json({cloud:[],local:[]}));
     if (path === "./chats/list") return Promise.resolve(json({chats:[]}));
     assert.equal(path, "./chats/send");
     sends++;
@@ -113,6 +114,7 @@ async function testRestore() {
   const fetch = async (path, {body}) => {
     let data;
     if (path === "./status") data = {demo:false,history:true,local_enabled:false};
+    else if (path === "./models/choices") data = {cloud:[],local:[]};
     else if (path === "./chats/list") data = {chats:[]};
     else if (path === "./chats/read") {
       const {id} = JSON.parse(body);

@@ -138,7 +138,9 @@ function placeHistory() {
 }
 mobile.addEventListener("change", placeHistory);
 placeHistory();
-const switchers = [...document.querySelectorAll("[data-mode]")];
+const modelSelect = byId("model-choice"), modelKind = byId("model-kind");
+const modelSelection = {openai:"gpt-5.4-mini", local:""};
+let choicesReady = false;
 const TAB_LIMIT = 10;
 const TAB_STORAGE = "osher-ui-tabs-v1";
 let rememberReady = false;
@@ -181,6 +183,7 @@ const encoder = new TextEncoder();
 let pendingMessage = null, queuedMessage = null, pendingDelta = "", cloudStream = false;
 let mode = "openai", localEnabled = false, busy = false, session = false, saved = false, list = [], model = "Local model";
 const notices = {
+  model_choice: "That model is not available in this workspace. Pick a model and try again.",
   model_invalid: "That local model or action is unavailable.",
   model_unavailable: "The local Ollama service is unavailable.",
   model_protected: "This model is protected because it is configured or kept for rollback.",
@@ -295,6 +298,8 @@ function clearSession(preserveTabs = false) {
   rememberReady = false;
   if (!preserveTabs) try { sessionStorage.removeItem(TAB_STORAGE); } catch { /* unavailable */ }
   session = false;
+  choicesReady = false;
+  byId("model-toolbar").hidden = true;
   byId("choose-workspace").hidden = true;
   byId("use-models").hidden = true;
   byId("server-model-library").hidden = true;
@@ -708,11 +713,12 @@ function render() {
 }
 function updateControls() {
   const blocked = !session || busy;
-  for (const button of [...switchers, byId("reset"), byId("new-saved"), byId("add-chat-tab"),
+  for (const button of [byId("reset"), byId("new-saved"), byId("add-chat-tab"),
     byId("rename"), byId("delete"), byId("export"), ...savedList.querySelectorAll("button"), ...openTabs.querySelectorAll("button")]) {
     button.disabled = blocked;
   }
-  const canCompose = session && !current().unloaded && (!busy || (pendingMessage !== null && queuedMessage === null));
+  modelSelect.disabled = blocked || !choicesReady;
+  const canCompose = session && (!choicesReady || !!modelSelect.value) && !current().unloaded && (!busy || (pendingMessage !== null && queuedMessage === null));
   send.disabled = !canCompose;
   promptBox.readOnly = !canCompose;
 }
@@ -857,7 +863,8 @@ function changeMode(value) {
   search.value = "";
   list = [];
   renderSaved();
-  switchers.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
+  modelKind.textContent = mode === "local" ? "Local" : "Cloud";
+  byId("privacy").textContent = mode === "local" ? "Messages stay on your server." : "OsherAI receives what you send.";
   note.textContent = mode === "local" ? "Local · Messages stay on your server."
     : "Cloud · Sending shares your message and a short context from this cloud chat with OpenAI.";
   showCurrent();
@@ -879,7 +886,62 @@ function startNew() {
     revealActiveTab();
   }
 }
-switchers.forEach((button) => button.addEventListener("click", () => changeMode(button.dataset.mode)));
+function resetModelChoices() {
+  const group = document.createElement("optgroup");
+  group.label = "Cloud";
+  const option = document.createElement("option");
+  option.value = "openai:gpt-5.4-mini";
+  option.textContent = "GPT-5.4 mini";
+  group.append(option);
+  modelSelect.replaceChildren(group);
+  modelSelect.value = option.value;
+}
+async function refreshChoices() {
+  if (!session || !saved) return;
+  try {
+    const result = await request("models/choices",{});
+    if (!session) return;
+    const groups = [];
+    for (const [side,label,rows] of [["openai","Cloud",result.cloud],["local","Local",result.local]]) {
+      if (!Array.isArray(rows) || (side === "local" && !localEnabled)) continue;
+      const entries = rows.filter(row => typeof row?.id === "string" && typeof row.label === "string");
+      if (!entries.length) continue;
+      const group = document.createElement("optgroup");
+      group.label = label;
+      for (const row of entries) {
+        const option = document.createElement("option");
+        option.value = side + ":" + row.id;
+        option.textContent = row.label + (side === "local" ? " · " + row.id : "");
+        group.append(option);
+      }
+      groups.push(group);
+    }
+    if (groups.length) {
+      modelSelect.replaceChildren(...groups);
+      const desired = mode + ":" + modelSelection[mode];
+      modelSelect.value = desired;
+      if (!modelSelect.value) {
+        // Require a fresh choice; never substitute another model or provider.
+        feedback.textContent = notices.model_choice;
+      }
+    }
+  } catch {
+    // Keep the last verified choices, or the built-in cloud default.
+  } finally {
+    if (session) {
+      choicesReady = true;
+      updateControls();
+    }
+  }
+}
+modelSelect.addEventListener("change", () => {
+  const colon = modelSelect.value.indexOf(":");
+  if (!session || busy || colon < 0) return;
+  const side = modelSelect.value.slice(0,colon), choice = modelSelect.value.slice(colon+1);
+  if (!["local","openai"].includes(side) || (side === "local" && !localEnabled) || !choice) return;
+  modelSelection[side] = choice;
+  if (mode !== side) changeMode(side);
+});
 empty.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => {
   if (busy || !session) return;
   promptBox.value = button.dataset.prompt;
@@ -946,7 +1008,7 @@ byId("export").addEventListener("click", () => work(async () => {
 byId("composer").addEventListener("submit", (event) => {
   event.preventDefault();
   const content = promptBox.value.trim();
-  if (!content || !session || current().unloaded) return;
+  if (!content || !session || current().unloaded || (choicesReady && !modelSelect.value)) return;
   if (encoder.encode(content).length > 3500) { feedback.textContent = notices.size; return; }
   if (busy) {
     if (pendingMessage === null || queuedMessage !== null) return;
@@ -968,6 +1030,7 @@ byId("composer").addEventListener("submit", (event) => {
         let result;
         if (saved) {
           const payload = {mode, id:thread.id, message};
+          if (choicesReady && modelSelection[mode]) payload.model = modelSelection[mode];
           if (cloudStream && mode === "openai") result = await streamRequest(payload, showDelta);
           else result = await request("chats/send", payload);
           thread.id = result.id;
@@ -1220,7 +1283,7 @@ async function refreshModels() {
 byId("use-models").addEventListener("click", openModels);
 byId("server-model-library").addEventListener("click", openModels);
 byId("models-refresh").addEventListener("click",refreshModels);
-modelsDialog.addEventListener("close", () => clearTimeout(modelPoll));
+modelsDialog.addEventListener("close", () => { clearTimeout(modelPoll); refreshChoices(); });
 
 updateControls();
 request("status").then((cfg) => {
@@ -1234,14 +1297,15 @@ request("status").then((cfg) => {
   byId("starter-history").hidden = cfg.history !== true;
   localEnabled = cfg.local_enabled === true;
   model = cfg.local_model ?? "Local model";
-  byId("local-model").textContent = model;
-  byId("mode-picker").hidden = !localEnabled;
-  byId("model-toolbar").hidden = !localEnabled;
+  modelSelection.local = cfg.local_model ?? "";
+  byId("model-toolbar").hidden = cfg.history !== true;
+  resetModelChoices();
   if (localEnabled) {
     byId("settings-privacy").textContent = "Switching to OpenAI never transfers local chats.";
     byId("settings-model").textContent = "Local model: " + model;
   }
   saved = cfg.history;
+  if (saved) refreshChoices();
   const layout = readTabState();
   if (layout) {
     threads.openai = buildTabSet(layout.openai);
