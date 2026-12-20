@@ -2,6 +2,16 @@
 const byId = (id) => document.getElementById(id);
 const chat = byId("chat"), empty = byId("empty"), promptBox = byId("prompt");
 const send = byId("send"), feedback = byId("feedback"), note = byId("mode-note");
+const svgNamespace = "http://www.w3.org/2000/svg";
+function glyph(name) {
+  const svg = document.createElementNS(svgNamespace, "svg");
+  const use = document.createElementNS(svgNamespace, "use");
+  use.setAttribute("href", "#glyph-" + name);
+  svg.setAttribute("class", "glyph");
+  svg.setAttribute("aria-hidden", "true");
+  svg.append(use);
+  return svg;
+}
 const panel = byId("history-panel"), search = byId("search"), savedList = byId("saved-list");
 const historyFeedback = byId("history-feedback"), drawer = byId("history-drawer");
 const mobile = matchMedia("(max-width: 760px)"), desktopInput = matchMedia("(pointer: fine)");
@@ -56,7 +66,7 @@ function placeHistory() {
     byId("mobile-menu-slot").append(byId("saved"));
   } else {
     byId("sidebar-slot").append(panel);
-    document.querySelector(".toolbar").prepend(byId("saved"));
+    document.querySelector(".workspace").prepend(byId("saved"));
   }
 }
 mobile.addEventListener("change", placeHistory);
@@ -65,6 +75,7 @@ const switchers = [...document.querySelectorAll("[data-mode]")];
 const newThread = () => ({id: null, title: "", messages: []});
 const threads = {local: newThread(), openai: newThread()};
 const encoder = new TextEncoder();
+let pendingMessage = null;
 let mode = "openai", localEnabled = false, busy = false, session = false, saved = false, list = [], model = "Local model";
 const notices = {
   access: "Your private session expired. Refresh and sign in again.",
@@ -85,6 +96,7 @@ const current = () => threads[mode];
 function clearSession() {
   session = false;
   saved = false;
+  pendingMessage = null;
   threads.local = newThread();
   threads.openai = newThread();
   list = [];
@@ -122,9 +134,12 @@ function errorText(error) {
 function render() {
   const thread = current();
   chat.replaceChildren();
-  chat.classList.toggle("is-empty", !thread.messages.length);
-  if (!thread.messages.length) chat.append(empty);
-  for (const msg of thread.messages) {
+  const waiting = pendingMessage !== null;
+  const blank = !thread.messages.length && !waiting;
+  chat.classList.toggle("is-empty", blank);
+  if (blank) chat.append(empty);
+  const messages = waiting ? [...thread.messages, {role:"user",content:pendingMessage}] : thread.messages;
+  for (const msg of messages) {
     const block = document.createElement("article");
     block.className = msg.role === "user" ? "msg mine" : "msg";
     const name = document.createElement("strong");
@@ -136,17 +151,39 @@ function render() {
     if (msg.role === "assistant" && navigator.clipboard) {
       const copy = document.createElement("button");
       copy.type = "button";
-      copy.className = "copy";
-      copy.textContent = "Copy";
+      copy.className = "copy glyph-button";
+      const copyLabel = (label, icon) => {
+        copy.replaceChildren(glyph(icon));
+        copy.setAttribute("aria-label", label);
+        copy.title = label;
+      };
+      copyLabel("Copy response", "copy");
       copy.addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(msg.content);
-          copy.textContent = "Copied";
-        } catch { copy.textContent = "Copy unavailable"; }
+          copyLabel("Copied", "check");
+          feedback.textContent = "Copied.";
+        } catch { feedback.textContent = "Copy unavailable."; }
       });
       block.append(copy);
     }
     chat.append(block);
+  }
+  if (waiting) {
+    const typing = document.createElement("div");
+    typing.className = "typing-indicator";
+    typing.setAttribute("role", "status");
+    const label = document.createElement("span");
+    label.className = "sr-only";
+    label.textContent = "Assistant is typing.";
+    typing.append(label);
+    for (let i = 0; i < 3; i++) {
+      const dot = document.createElement("span");
+      dot.className = "typing-dot";
+      dot.setAttribute("aria-hidden", "true");
+      typing.append(dot);
+    }
+    chat.append(typing);
   }
   byId("chat-actions").hidden = !(session && saved && thread.id);
   byId("chat-title").textContent = thread.title;
@@ -308,23 +345,30 @@ byId("composer").addEventListener("submit", (event) => {
   if (!content || busy || !session) return;
   if (encoder.encode(content).length > 3500) { feedback.textContent = notices.size; return; }
   work(async () => {
-    feedback.textContent = mode === "local" ? "Running the local model…" : "Waiting for OpenAI…";
-    const thread = current();
-    let result;
-    if (saved) {
-      result = await request("chats/send", {mode, id:thread.id, message:content});
-      thread.id = result.id;
-      if (!thread.title) thread.title = Array.from(content.replace(/\s+/g, " ")).slice(0, 80).join("");
-    } else {
-      const pending = {role:"user", content};
-      const messages = [4, 2, 0].map((count) => [...(count ? thread.messages.slice(-count) : []), pending])
-        .find((batch) => batch.reduce((n, msg) => n + encoder.encode(msg.content).length, 0) <= 3500);
-      result = await request("chat", {mode, messages});
-    }
-    thread.messages.push({role:"user",content},{role:"assistant",content:result.answer});
-    promptBox.value = "";
     feedback.textContent = "";
+    pendingMessage = content;
     render();
+    try {
+      const thread = current();
+      let result;
+      if (saved) {
+        result = await request("chats/send", {mode, id:thread.id, message:content});
+        thread.id = result.id;
+        if (!thread.title) thread.title = Array.from(content.replace(/\s+/g, " ")).slice(0, 80).join("");
+      } else {
+        const pending = {role:"user", content};
+        const messages = [4, 2, 0].map((count) => [...(count ? thread.messages.slice(-count) : []), pending])
+          .find((batch) => batch.reduce((n, msg) => n + encoder.encode(msg.content).length, 0) <= 3500);
+        result = await request("chat", {mode, messages});
+      }
+      thread.messages.push({role:"user",content},{role:"assistant",content:result.answer});
+      promptBox.value = "";
+    } finally {
+      if (pendingMessage !== null) {
+        pendingMessage = null;
+        render();
+      }
+    }
     await updateSaved();
   });
 });
@@ -336,6 +380,7 @@ request("status").then((cfg) => {
   model = cfg.local_model ?? "Local model";
   byId("local-model").textContent = model;
   byId("mode-picker").hidden = !localEnabled;
+  byId("model-toolbar").hidden = !localEnabled;
   byId("provider-badge").hidden = localEnabled;
   if (localEnabled) {
     byId("settings-privacy").textContent = "Switching to OpenAI never transfers local chats.";
@@ -346,7 +391,7 @@ request("status").then((cfg) => {
   byId("sidebar-slot").hidden = !saved;
   byId("saved").hidden = !saved;
   byId("privacy").textContent = saved
-    ? "History is saved on your private server. Send only what you want OpenAI to process."
+    ? "OpenAI receives what you send."
     : "History is not saved on this server.";
   if (cfg.demo) { byId("status").classList.add("demo"); byId("status").lastChild.textContent = " Preview only"; }
   updateControls();

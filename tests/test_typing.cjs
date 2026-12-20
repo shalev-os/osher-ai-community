@@ -1,0 +1,53 @@
+"use strict";
+const assert = require("node:assert/strict");
+const {readFileSync} = require("node:fs");
+const {runInNewContext} = require("node:vm");
+class Element {
+  constructor() {
+    this.children = []; this.attrs = {}; this.listeners = {}; this.dataset = {};
+    this.classList = {toggle() {},add() {}}; this.style = {setProperty(){},removeProperty(){}};
+    this.value = ""; this.lastChild = {textContent:""};
+  }
+  addEventListener(name, fn) { this.listeners[name] = fn; }
+  setAttribute(name, value) { this.attrs[name] = value; }
+  append(...children) { this.children.push(...children); }
+  prepend(...children) { this.children.unshift(...children); }
+  replaceChildren(...children) { this.children = children; }
+  querySelectorAll() { return []; }
+  focus() {}
+}
+async function test(fail) {
+  const elems = new Map();
+  const el = (key) => { if (!elems.has(key)) elems.set(key,new Element()); return elems.get(key); };
+  let settle = null, sends = 0;
+  const json = (data, ok=true) => ({type:"basic",status:ok?200:502,ok,json:async () => data});
+  const fetch = (path) => {
+    if (path === "./status") return Promise.resolve(json({demo:false,history:true,local_enabled:false}));
+    if (path === "./chats/list") return Promise.resolve(json({chats:[]}));
+    assert.equal(path, "./chats/send");
+    sends++;
+    return new Promise(resolve => { settle = resolve; });
+  };
+  runInNewContext(readFileSync("static/app.js","utf8"),{
+    TextEncoder, document:{getElementById:el,querySelector:el,querySelectorAll:()=>[],
+      documentElement:el("documentElement"),createElement:()=>new Element(),createElementNS:()=>new Element()},
+    window:{addEventListener(){}},navigator:{},matchMedia:()=>({matches:false,addEventListener(){}}),
+    localStorage:{getItem:()=>null},fetch,setTimeout
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  el("prompt").value = "שלום, זו בדיקה";
+  const submit = () => el("composer").listeners.submit({preventDefault(){}});
+  submit();
+  submit();
+  assert.equal(sends,1);
+  const typing = el("chat").children.find(node => node.className === "typing-indicator");
+  assert.equal(typing.attrs.role,"status");
+  assert.equal(typing.children.filter(node => node.className === "typing-dot").length,3);
+  assert.ok(el("chat").children.some(node => node.className === "msg mine"));
+  settle(fail ? json({error:"provider"},false) : json({id:"id",answer:"ok"}));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(!el("chat").children.some(node => node.className === "typing-indicator"));
+  assert.equal(el("prompt").value,fail?"שלום, זו בדיקה":"");
+  assert.equal(el("chat").children.filter(node=>node.className==="msg").length,fail?0:1);
+}
+(async () => { await test(false); await test(true); console.log("Typing: pending/success, pending/failure and duplicate send passed."); })().catch(e=>{console.error(e);process.exitCode=1;});
