@@ -709,7 +709,7 @@ request("status").then((cfg) => {
   byId("sidebar-slot").hidden = !saved;
   byId("saved").hidden = !saved;
   byId("privacy").textContent = saved
-    ? "OpenAI receives what you send."
+    ? "OsherAI receives what you send."
     : "History is not saved on this server.";
   if (cfg.demo) { byId("status").classList.add("demo"); byId("status").lastChild.textContent = " Preview only"; }
   updateControls();
