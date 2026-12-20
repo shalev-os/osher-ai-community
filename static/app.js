@@ -718,6 +718,7 @@ function updateControls() {
     button.disabled = blocked;
   }
   modelSelect.disabled = blocked || !choicesReady;
+  renderModelChoiceLabel();
   const canCompose = session && (!choicesReady || !!modelSelect.value) && !current().unloaded && (!busy || (pendingMessage !== null && queuedMessage === null));
   send.disabled = !canCompose;
   promptBox.readOnly = !canCompose;
@@ -886,6 +887,10 @@ function startNew() {
     revealActiveTab();
   }
 }
+function renderModelChoiceLabel() {
+  const selected = modelSelect.selectedOptions?.[0];
+  byId("model-choice-label").textContent = selected?.dataset.shortLabel || selected?.textContent || "Select model";
+}
 function resetModelChoices() {
   const group = document.createElement("optgroup");
   group.label = "Cloud";
@@ -911,6 +916,7 @@ async function refreshChoices() {
       for (const row of entries) {
         const option = document.createElement("option");
         option.value = side + ":" + row.id;
+        option.dataset.shortLabel = row.label;
         option.textContent = row.label + (side === "local" ? " · " + row.id : "");
         group.append(option);
       }
@@ -940,6 +946,7 @@ modelSelect.addEventListener("change", () => {
   const side = modelSelect.value.slice(0,colon), choice = modelSelect.value.slice(colon+1);
   if (!["local","openai"].includes(side) || (side === "local" && !localEnabled) || !choice) return;
   modelSelection[side] = choice;
+  renderModelChoiceLabel();
   if (mode !== side) changeMode(side);
 });
 empty.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => {
