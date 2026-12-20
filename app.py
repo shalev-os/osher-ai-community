@@ -8,6 +8,7 @@ import re
 import sqlite3
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -198,6 +199,58 @@ class BoundedServer(ThreadingHTTPServer):
 def handler(cfg, allowed, provider=answer):
     history = History(cfg["state"]) if cfg.get("state") else None
     local_enabled = cfg.get("local_enabled", False)
+    state = Path(cfg["state"]) if history and not cfg["demo"] else None
+    pause_file = state / "provider.paused" if state is not None else None
+    gate = threading.Lock()
+    started = time.monotonic()
+
+    def is_paused():
+        if pause_file is None:
+            return False
+        try:
+            pause_file.lstat()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            raise Failure(503, "server_unavailable") from None
+        return True
+
+    def admit():
+        with gate:
+            if is_paused():
+                raise Failure(503, "paused")
+            if not BUSY.acquire(blocking=False):
+                raise Failure(429, "busy")
+
+    def server_action(route, request):
+        if state is None or pause_file is None:
+            raise Failure(404, "path")
+        with gate:
+            try:
+                if route == "server/admission":
+                    if set(request) != {"paused"} or type(request["paused"]) is not bool:
+                        raise Failure(400, "request")
+                    if request["paused"]:
+                        try:
+                            fd = os.open(pause_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                        except FileExistsError:
+                            pass
+                        else:
+                            os.close(fd)
+                    else:
+                        pause_file.unlink(missing_ok=True)
+                elif request:
+                    raise Failure(400, "request")
+                fs = os.statvfs(state)
+                paused = is_paused()
+            except OSError:
+                raise Failure(503, "server_unavailable") from None
+            idle = BUSY.acquire(blocking=False)
+            if idle:
+                BUSY.release()
+            return {"paused": paused, "active_request": not idle,
+                    "uptime_seconds": int(time.monotonic() - started),
+                    "state_free_mib": fs.f_bavail * fs.f_frsize // (1024 * 1024)}
 
     def require_mode(mode):
         if mode == "local" and not local_enabled:
@@ -219,8 +272,7 @@ def handler(cfg, allowed, provider=answer):
             content = request["message"]
             pending = {"role": "user", "content": content}
             parse_prompt(json.dumps({"mode": mode, "messages": [pending]}).encode())
-            if not BUSY.acquire(blocking=False):
-                raise Failure(429, "busy")
+            admit()
             try:
                 old = history.read(chat_id, mode)["messages"] if chat_id else []
                 if len(old) >= 200:
@@ -285,7 +337,7 @@ def handler(cfg, allowed, provider=answer):
                 return self.error(403, "access")
             path = self.path
             if path == cfg["base"] + "status":
-                return self.emit(200, {"demo": cfg["demo"], "history": bool(history),
+                return self.emit(200, {"demo": cfg["demo"], "history": bool(history), "server_controls": state is not None,
                                        "local_enabled": local_enabled,
                                        "local_model": cfg.get("local_model", LOCAL_MODELS[0]) if local_enabled else None}, "application/json; charset=utf-8")
             if not path.startswith(cfg["base"]) or path[len(cfg["base"]):] not in ASSETS:
@@ -297,7 +349,7 @@ def handler(cfg, allowed, provider=answer):
             if not self.authorize():
                 return self.error(403, "access")
             route = self.path.removeprefix(cfg["base"]) if self.path.startswith(cfg["base"]) else ""
-            if route not in ("chat", "chats/list", "chats/read", "chats/rename", "chats/delete", "chats/send"):
+            if route not in ("chat", "chats/list", "chats/read", "chats/rename", "chats/delete", "chats/send", "server/status", "server/admission"):
                 return self.error(404, "path")
             if self.headers.get_all("Origin") != [cfg["origin"]]:
                 return self.error(403, "origin")
@@ -318,13 +370,13 @@ def handler(cfg, allowed, provider=answer):
                             raise ValueError()
                     except (ValueError, UnicodeError):
                         raise Failure(400, "request")
-                    return self.emit(200, saved(route, request), "application/json; charset=utf-8")
+                    action = server_action if route.startswith("server/") else saved
+                    return self.emit(200, action(route, request), "application/json; charset=utf-8")
                 if history:
                     raise Failure(400, "request")
                 mode, messages = parse_prompt(body)
                 require_mode(mode)
-                if not BUSY.acquire(blocking=False):
-                    raise Failure(429, "busy")
+                admit()
                 try:
                     result = provider(cfg, mode, messages)
                 finally:

@@ -16,6 +16,7 @@ class Element {
   querySelectorAll() { return []; }
   querySelector() { return null; }
   focus() {}
+  blur() {}
 }
 async function test(fail) {
   const elems = new Map();

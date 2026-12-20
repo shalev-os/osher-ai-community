@@ -377,3 +377,32 @@ html,body,.workspace{background-color:var(--header-solid)}
 .chat-tab-select,.chat-tab-close{min-height:44px}
 .chat-tab-close{width:44px}
 }
+
+#workspace-picker{width:min(380px,calc(100% - 24px));padding:0;border-radius:16px;background:var(--surface)}
+.workspace-options{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:14px}
+.workspace-options button[aria-pressed=true]{border-color:var(--brand);color:var(--brand)}
+.server-workspace{flex:1;min-width:0;min-height:0;overflow:auto;width:100%;padding:clamp(15px,4vw,40px);
+  padding-bottom:max(20px,env(safe-area-inset-bottom))}
+.server-title{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.server-title h1{font-size:clamp(1.7rem,6vw,3rem);margin:0}
+.server-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:800px}
+.server-metrics div{min-width:0;border:1px solid var(--line);border-radius:13px;background:var(--surface);padding:12px}
+.server-metrics dt{color:var(--soft);font-size:.83rem}
+.server-metrics dd{font-weight:700;margin:.2rem 0}
+.server-workspace p{color:var(--soft);max-width:510px;font-size:.9rem}
+@media(max-width:395px){.bar .tools .status{display:none}.app-clock{margin-inline-end:0}.bar-start{gap:2px}.wordmark{gap:4px}}
+
+.chat-tabs{position:relative}
+:root[data-workspace=server] #sidebar-slot,
+:root[data-workspace=server] #mobile-menu-slot{display:none}
+@media(max-width:760px){
+  .chat-tab{min-width:86px;max-width:min(160px,46vw)}
+  .chat-tabbar{gap:2px}
+  .chat-tabs{scroll-padding-inline:3px}
+  .chat-tab-select{padding-inline:6px;font-size:.78rem}
+  :root[data-compact-keyboard=true] #empty .welcome-mark,
+  :root[data-compact-keyboard=true] #empty .examples{display:none}
+  :root[data-compact-keyboard=true] #empty h1{font-size:1.48rem;margin:.3rem 0}
+  :root[data-compact-keyboard=true] #composer .privacy{display:none}
+  :root[data-compact-keyboard=true] .entry textarea{min-height:44px;max-height:56px}
+}

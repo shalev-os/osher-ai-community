@@ -14,7 +14,7 @@
   <header class="masthead">
     <div class="wrap bar">
       <div class="bar-start"><div id="mobile-menu-slot"></div><div class="wordmark" dir="ltr"><strong>SO<span>.</span></strong><span>Osher AI</span></div></div>
-      <div class="tools"><time id="app-clock" class="app-clock" aria-label="Local time"></time><span id="status" class="status"><i></i> Private chat</span><button id="reset" class="glyph-button" type="button" aria-label="New chat" title="New chat"><svg class="glyph" aria-hidden="true"><use href="#glyph-compose"></use></svg></button><button id="settings" class="glyph-button" type="button" aria-haspopup="dialog" aria-label="Settings" title="Settings"><svg class="glyph" aria-hidden="true"><use href="#glyph-settings"></use></svg></button></div>
+      <div class="tools"><time id="app-clock" class="app-clock" aria-label="Local time"></time><span id="status" class="status"><i></i> Private chat</span><button id="reset" class="glyph-button" type="button" aria-label="New chat" title="New chat"><svg class="glyph" aria-hidden="true"><use href="#glyph-compose"></use></svg></button><button id="choose-workspace" class="glyph-button" type="button" aria-haspopup="dialog" title="Modes" aria-label="Modes" hidden><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M7 14h3m-3 3h3m5-3h2m-2 3h2"/></svg></button><button id="settings" class="glyph-button" type="button" aria-haspopup="dialog" aria-label="Settings" title="Settings"><svg class="glyph" aria-hidden="true"><use href="#glyph-settings"></use></svg></button></div>
     </div>
   </header>
   <div class="shell">
@@ -31,7 +31,7 @@
     </div>
     <dialog id="history-drawer" aria-label="Saved chats"></dialog>
     <main class="wrap content">
-    <section class="workspace" aria-label="Chat">
+    <section id="chat-workspace" class="workspace" aria-label="Chat">
       <button type="button" id="saved" class="glyph-button" title="Chats" aria-label="Chats" aria-controls="history-drawer" aria-expanded="false" aria-haspopup="dialog" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
       <div id="model-toolbar" class="toolbar" hidden>
         <div id="mode-picker" role="group" aria-label="Choose model" class="modes" hidden>
@@ -75,8 +75,27 @@
         <p class="privacy" id="privacy">Send only what you’re comfortable sharing with OpenAI.</p>
       </form>
     </section>
+    <section id="server-workspace" class="server-workspace" aria-labelledby="server-heading" hidden>
+      <div class="server-title"><h1 id="server-heading" tabindex="-1">Server</h1><button id="server-refresh" type="button">Refresh</button></div>
+      <dl class="server-metrics">
+        <div><dt>New AI requests</dt><dd id="ops-admission">Checking…</dd></div>
+        <div><dt>Request in progress</dt><dd id="ops-request">Checking…</dd></div>
+        <div><dt>Osher AI uptime</dt><dd id="ops-uptime">Checking…</dd></div>
+        <div><dt>Storage available</dt><dd id="ops-storage">Checking…</dd></div>
+      </dl>
+      <p>Pausing stops new requests. In-progress replies can finish, and saved chats stay available.</p>
+      <button id="server-pause" type="button" disabled>Pause new requests</button>
+      <p id="server-feedback" role="status"></p>
+    </section>
     </main>
   </div>
+  <dialog id="workspace-picker" aria-labelledby="workspace-picker-title">
+    <div class="settings-head"><h2 id="workspace-picker-title">Modes</h2><form method="dialog"><button class="glyph-button" type="submit" aria-label="Close modes"><svg class="glyph" aria-hidden="true"><use href="#glyph-close"></use></svg></button></form></div>
+    <div class="workspace-options">
+      <button type="button" id="use-chat" aria-pressed="true">Chat</button>
+      <button type="button" id="use-server" aria-pressed="false">Server</button>
+    </div>
+  </dialog>
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <div class="settings-head"><h2 id="settings-title">Settings</h2><form method="dialog"><button type="submit" class="glyph-button" aria-label="Close settings" title="Close settings"><svg class="glyph" aria-hidden="true"><use href="#glyph-close"></use></svg></button></form></div>
     <div class="settings-scroll">

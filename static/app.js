@@ -15,6 +15,7 @@ function glyph(name) {
 const panel = byId("history-panel"), search = byId("search"), savedList = byId("saved-list");
 const historyFeedback = byId("history-feedback"), drawer = byId("history-drawer");
 const mobile = matchMedia("(max-width: 760px)"), desktopInput = matchMedia("(pointer: fine)");
+let restViewportHeight = 0;
 const settings = byId("settings-dialog"), appearance = byId("appearance"), enterSend = byId("enter-send");
 const volatilePreferences = new Map();
 function getPreference(key) {
@@ -38,13 +39,22 @@ function fitViewport() {
   // Keep pinch zoom functional; track the keyboard only at the normal scale.
   const vv = window.visualViewport;
   if (mobile.matches && vv.scale === 1) {
+    const writing = document.activeElement === promptBox;
+    if (!writing) restViewportHeight = vv.height;
+    const shortWhileWriting = writing && (Math.max(window.innerHeight, restViewportHeight) - vv.height > 100 || vv.height < 400);
+    document.documentElement.dataset.compactKeyboard = String(shortWhileWriting);
     document.documentElement.style.setProperty("--app-viewport", Math.round(vv.height) + "px");
   } else {
+    document.documentElement.dataset.compactKeyboard = "false";
     document.documentElement.style.removeProperty("--app-viewport");
   }
 }
 window.visualViewport?.addEventListener("resize", fitViewport);
 mobile.addEventListener("change", fitViewport);
+if (window.visualViewport) {
+  promptBox.addEventListener("focus", fitViewport);
+  promptBox.addEventListener("blur", () => requestAnimationFrame(fitViewport));
+}
 fitViewport();
 const uiChoices = [
   {id:"glass", attr:"glass", values:["clear","soft","solid"]},
@@ -152,6 +162,8 @@ const notices = {
   capacity: "This chat or workspace has reached its storage limit. Start a new chat or remove one you no longer need.",
   history: "Saved chats are unavailable. Your request was not retried.",
   missing: "This chat is no longer available.",
+  paused: "New AI requests are paused in Server mode. Your draft was kept.",
+  server_unavailable: "Server controls are unavailable. Nothing was retried.",
   mode_disabled: "Local AI is disabled. No message was sent.",
   tab_limit: "Close a tab before opening another. Saved chats will not be deleted.",
   changed: "This chat changed in another tab. Open it again before sending.",
@@ -169,6 +181,15 @@ function showCurrent() {
   if (current().scroll !== null) chat.scrollTop = current().scroll;
   renderSaved();
   updateControls();
+  revealActiveTab();
+}
+function revealActiveTab() {
+  const item = openTabs.querySelector(".chat-tab[data-active=true]");
+  if (!item) return;
+  const left = item.offsetLeft, right = left + item.offsetWidth;
+  const now = openTabs.scrollLeft, width = openTabs.clientWidth;
+  if (left < now) openTabs.scrollLeft = Math.max(0, left - 3);
+  else if (right > now + width) openTabs.scrollLeft = right - width + 3;
 }
 function activateTab(thread) {
   if (thread === current()) return;
@@ -193,6 +214,8 @@ function removeTab(thread) {
 }
 function clearSession() {
   session = false;
+  byId("choose-workspace").hidden = true;
+  selectWorkspace(false);
   saved = false;
   pendingMessage = null;
   threads.local = tabSet();
@@ -252,7 +275,7 @@ function renderTabs() {
       activateTab(thread);
       const active = openTabs.querySelector(".chat-tab-select[aria-pressed=true]");
       active?.focus({preventScroll:true});
-      active?.scrollIntoView({block:"nearest",inline:"nearest"});
+      revealActiveTab();
     });
     select.addEventListener("keydown", (event) => {
       const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -262,7 +285,7 @@ function renderTabs() {
       activateTab(tabs[(index + delta + tabs.length) % tabs.length]);
       const active = openTabs.querySelector(".chat-tab-select[aria-pressed=true]");
       active?.focus({preventScroll:true});
-      active?.scrollIntoView({block:"nearest",inline:"nearest"});
+      revealActiveTab();
     });
     const close = document.createElement("button");
     close.type = "button";
@@ -502,7 +525,11 @@ function startNew() {
   currentTabs().push(thread);
   activateTab(thread);
   closePanel();
-  promptBox.focus();
+  if (!mobile.matches && desktopInput.matches) promptBox.focus();
+  else {
+    promptBox.blur();
+    revealActiveTab();
+  }
 }
 switchers.forEach((button) => button.addEventListener("click", () => changeMode(button.dataset.mode)));
 empty.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => {
@@ -604,10 +631,70 @@ byId("composer").addEventListener("submit", (event) => {
     await updateSaved();
   });
 });
+let serverMode = false, serverPaused = null, serverBusy = false;
+const workspacePicker = byId("workspace-picker");
+function selectWorkspace(server) {
+  if (server && (!session || byId("choose-workspace").hidden)) return;
+  serverMode = server;
+  document.documentElement.dataset.workspace = server ? "server" : "chat";
+  byId("chat-workspace").hidden = server;
+  byId("server-workspace").hidden = !server;
+  byId("reset").hidden = server;
+  byId("use-chat").setAttribute("aria-pressed", String(!server));
+  byId("use-server").setAttribute("aria-pressed", String(server));
+  if (workspacePicker.open) workspacePicker.close();
+  closePanel();
+  if (server) {
+    byId("server-heading").focus({preventScroll:true});
+    loadServer("server/status", {});
+  } else {
+    serverPaused = null;
+    byId("server-feedback").textContent = "";
+  }
+}
+async function loadServer(path, payload) {
+  if (!session || !serverMode || serverBusy) return;
+  const refresh = byId("server-refresh"), control = byId("server-pause"), result = byId("server-feedback");
+  serverBusy = true;
+  refresh.disabled = control.disabled = true;
+  result.textContent = "";
+  try {
+    const info = await request(path, payload);
+    if (!session || !serverMode) return;
+    if (typeof info.paused !== "boolean" || typeof info.active_request !== "boolean" ||
+        !Number.isFinite(info.uptime_seconds) || !Number.isFinite(info.state_free_mib)) throw Error(notices.server_unavailable);
+    serverPaused = info.paused;
+    byId("ops-admission").textContent = info.paused ? "Paused" : "Allowed";
+    byId("ops-request").textContent = info.active_request ? "Yes" : "No";
+    byId("ops-uptime").textContent = info.uptime_seconds < 60 ? "Under 1 min" : Math.floor(info.uptime_seconds / 60) + " min";
+    byId("ops-storage").textContent = (info.state_free_mib / 1024).toFixed(1) + " GiB";
+    control.textContent = info.paused ? "Resume new requests" : "Pause new requests";
+    if (path === "server/admission") result.textContent = info.paused ? "New requests paused." : "New requests resumed.";
+  } catch (error) {
+    serverPaused = null;
+    if (serverMode) result.textContent = errorText(error);
+  } finally {
+    serverBusy = false;
+    refresh.disabled = false;
+    control.disabled = serverPaused === null;
+  }
+}
+byId("choose-workspace").addEventListener("click", () => workspacePicker.showModal());
+byId("use-chat").addEventListener("click", () => selectWorkspace(false));
+byId("use-server").addEventListener("click", () => selectWorkspace(true));
+byId("server-refresh").addEventListener("click", () => loadServer("server/status", {}));
+byId("server-pause").addEventListener("click", () => {
+  if (serverPaused === null || serverBusy) return;
+  const paused = !serverPaused;
+  if (confirm(paused ? "Pause new AI requests? In-progress replies can finish." : "Resume new AI requests?")) {
+    loadServer("server/admission", {paused});
+  }
+});
 updateControls();
 request("status").then((cfg) => {
   if (typeof cfg.demo !== "boolean" || typeof cfg.history !== "boolean") throw Error(notices.access);
   session = true;
+  byId("choose-workspace").hidden = cfg.server_controls !== true;
   localEnabled = cfg.local_enabled === true;
   model = cfg.local_model ?? "Local model";
   byId("local-model").textContent = model;

@@ -114,6 +114,41 @@ class AppTest(unittest.TestCase):
             self.assertEqual(call(port, "POST", "/ai/chat", json.dumps(
                 {"mode": "local", "messages": [{"role": "user", "content": "do not send"}]}))[0], 404)
 
+    def test_server_mode_requires_owner_origin_and_has_no_arbitrary_action(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cfg = {**CFG, "state": directory}
+            with web(lambda *_: "ok", cfg) as port:
+                self.assertEqual(call(port, "POST", "/ai/server/status", b"{}", token="wrong")[0], 403)
+                self.assertEqual(call(port, "POST", "/ai/server/admission", b'{"paused":true}', origin="https://other.test")[0], 403)
+                self.assertEqual(call(port, "POST", "/ai/server/admission", b'{"paused":1}')[0], 400)
+                self.assertEqual(call(port, "POST", "/ai/server/admission", b'{"paused":true,"extra":1}')[0], 400)
+                self.assertEqual(call(port, "POST", "/ai/server/anything", b"{}")[0], 404)
+                status, body, _ = call(port, "POST", "/ai/server/status", b"{}")
+                self.assertEqual(status, 200)
+                self.assertEqual(set(json.loads(body)), {"paused","active_request","uptime_seconds","state_free_mib"})
+
+    def test_pause_is_persistent_and_does_not_send_or_hide_history(self):
+        seen = []
+        def fake(cfg, mode, messages):
+            seen.append(mode)
+            return "ok"
+        with tempfile.TemporaryDirectory() as directory:
+            cfg = {**CFG, "state": directory}
+            with web(fake, cfg) as port:
+                self.assertEqual(call(port, "POST", "/ai/server/admission", b'{"paused":true}')[0], 200)
+            with web(fake, cfg) as port:
+                self.assertEqual(json.loads(call(port, "POST", "/ai/server/status", b"{}")[1])["paused"], True)
+                for mode in ("openai", "local"):
+                    payload = json.dumps({"id":None,"mode":mode,"message":"do not send"})
+                    status, data, _ = call(port, "POST", "/ai/chats/send", payload)
+                    self.assertEqual(status, 503)
+                    self.assertEqual(json.loads(data), {"error": "paused"})
+                self.assertEqual(call(port, "POST", "/ai/chats/list", b'{"mode":"openai"}')[0], 200)
+                self.assertEqual(seen, [])
+                self.assertEqual(call(port, "POST", "/ai/server/admission", b'{"paused":false}')[0], 200)
+                self.assertEqual(call(port, "POST", "/ai/chats/send", b'{"id":null,"mode":"openai","message":"test"}')[0], 200)
+                self.assertEqual(seen, ["openai"])
+
     def test_history_requires_private_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             app.Path(directory).chmod(0o755)
