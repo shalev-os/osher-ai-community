@@ -8,6 +8,8 @@ class Element {
     this.classList = {toggle() {},add() {}}; this.style = {setProperty(){},removeProperty(){}};
     this.value = ""; this.lastChild = {textContent:""};
   }
+  set textContent(value) { this._text = value; }
+  get textContent() { return this._text ?? this.children.map(node=>node.textContent).join(""); }
   addEventListener(name, fn) { this.listeners[name] = fn; }
   setAttribute(name, value) { this.attrs[name] = value; }
   append(...children) { this.children.push(...children); }
@@ -34,7 +36,7 @@ async function test(fail, queue = false) {
   };
   runInNewContext(readFileSync("static/app.js","utf8"),{
     TextEncoder, document:{getElementById:el,querySelector:el,querySelectorAll:()=>[],
-      documentElement:el("documentElement"),addEventListener(){},createElement:()=>new Element(),createElementNS:()=>new Element()},
+      documentElement:el("documentElement"),addEventListener(){},createElement:(tag)=>Object.assign(new Element(),{tag}),createElementNS:()=>new Element(),createTextNode:(textContent)=>({textContent})},
     window:{addEventListener(){}},navigator:{},matchMedia:()=>({matches:false,addEventListener(){}}),
     localStorage:{getItem:()=>null},fetch,setTimeout,setInterval:()=>0
   });
@@ -76,7 +78,7 @@ async function test(fail, queue = false) {
     assert.equal(sends,1);
     assert.ok(el("chat").children.some(node => node.className === "msg mine queued-message"));
   }
-  settle(fail ? json({error:"provider"},false) : json({id:"id",answer:"Example\n```html\n<img src=unsafe onerror=alert(1)>\n```"}));
+  settle(fail ? json({error:"provider"},false) : json({id:"id",answer:"## Example\n> Quoted\n- One `inline-code`\n\n| Service | State |\n| --- | --- |\n| Web | **Up** |\n\n```html\n<img src=unsafe onerror=alert(1)>\n```"}));
   await new Promise(resolve => setImmediate(resolve));
   if (queue && !fail) {
     assert.equal(sends,2);
@@ -94,6 +96,11 @@ async function test(fail, queue = false) {
   if (!fail) {
     const code = answers[0].children.find(node=>node.className==="reply-code");
     assert.equal(code.children[1].children[0].textContent,"<img src=unsafe onerror=alert(1)>");
+    assert.ok(answers[0].children.some(node=>node.tag==="h3" && node.textContent==="Example"));
+    assert.ok(answers[0].children.some(node=>node.tag==="blockquote" && node.textContent==="Quoted"));
+    const table = answers[0].children.find(node=>node.className==="reply-table").children[0];
+    assert.equal(table.children[1].children[0].children[1].children[0].tag,"strong");
+    assert.equal(table.children[1].children[0].children[1].textContent,"Up");
   }
 }
 async function testRestore() {
@@ -116,7 +123,7 @@ async function testRestore() {
   };
   runInNewContext(readFileSync("static/app.js","utf8"),{
     TextEncoder, document:{getElementById:el,querySelector:el,querySelectorAll:()=>[],
-      documentElement:el("documentElement"),addEventListener(){},createElement:()=>new Element(),createElementNS:()=>new Element()},
+      documentElement:el("documentElement"),addEventListener(){},createElement:(tag)=>Object.assign(new Element(),{tag}),createElementNS:()=>new Element(),createTextNode:(textContent)=>({textContent})},
     window:{addEventListener(name,fn){handlers[name]=fn;}},navigator:{},
     matchMedia:()=>({matches:false,addEventListener(){}}),
     localStorage:{getItem:()=>null},sessionStorage:{getItem:(k)=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:(k)=>values.delete(k)},

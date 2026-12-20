@@ -421,3 +421,20 @@ html,body,.workspace{background-color:var(--header-solid)}
 .reply-code code{font:inherit;overflow-wrap:normal}
 .server-actions{display:flex;flex-wrap:wrap;gap:8px}
 .server-workspace .server-disclosure{font-size:.8rem;margin:7px 0}
+
+.msg{min-width:0}
+.msg :is(h2,h3){font-size:1.06em;line-height:1.3;margin:1em 0 .38em}
+.msg :is(ul,ol){margin:.55rem 0;padding-inline-start:1.38em}
+.msg li{margin:.15em 0}
+.msg blockquote{margin:.65rem 0;padding:.35rem .65rem;border-inline-start:3px solid var(--brand);
+  background:var(--tile);border-radius:5px;white-space:pre-wrap}
+.msg :is(p,li,blockquote,td) code{font:500 .88em/1.55 ui-monospace,monospace;background:var(--tile);
+  border:1px solid var(--line);border-radius:4px;padding:.07em .24em;overflow-wrap:anywhere}
+.msg :is(p,li,blockquote,td) strong{font-size:inherit;font-weight:700;color:inherit}
+.reply-table{max-width:100%;overflow:auto;overscroll-behavior-inline:contain;margin:.65rem 0;
+  border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.reply-table table{border-collapse:collapse;width:100%;table-layout:auto;font-size:.91em}
+.reply-table :is(th,td){padding:.46rem .65rem;text-align:start;min-width:82px;border-bottom:1px solid var(--line);vertical-align:top}
+.reply-table th{background:var(--tile);font-weight:700}
+.reply-table tr:last-child td{border-bottom:0}
+.reply-table tr:nth-child(even){background:var(--chat-bg)}

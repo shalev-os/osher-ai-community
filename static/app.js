@@ -379,6 +379,109 @@ function renderTabs() {
   }
   updateControls();
 }
+function appendInline(target, text) {
+  // The matched payload is still inserted as text; Markdown cannot emit HTML.
+  const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*)/g;
+  let offset = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > offset) target.append(document.createTextNode(text.slice(offset,match.index)));
+    const literal = match[0][0] === "`";
+    const node = document.createElement(literal ? "code" : "strong");
+    node.textContent = match[0].slice(literal ? 1 : 2,literal ? -1 : -2);
+    target.append(node);
+    offset = match.index + match[0].length;
+  }
+  if (offset < text.length) target.append(document.createTextNode(text.slice(offset)));
+}
+function tableCells(line) {
+  return line.trim().replace(/^\|/,"").replace(/\|$/,"").split(/(?<!\\)\|/g)
+    .map(cell => cell.trim().replace(/\\\|/g,"|"));
+}
+function looksLikeTable(first,second) {
+  if (!first?.includes("|") || !second?.includes("|")) return false;
+  const head = tableCells(first), separators = tableCells(second);
+  return head.length >= 2 && head.length <= 12 && separators.length === head.length &&
+    separators.every(cell => /^:?-{3,}:?$/.test(cell));
+}
+function appendProse(block, content) {
+  const lines = content.split("\n");
+  const listItem = /^\s*(?:([-*+])|(\d{1,3})[.)])\s+(.+)/;
+  const heading = /^(#{1,4})\s+(.+)/;
+  const quote = /^\s*> ?(.*)/;
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    if (looksLikeTable(line,lines[i+1])) {
+      const columns = tableCells(line), wrap = document.createElement("div");
+      wrap.className = "reply-table";
+      wrap.tabIndex = 0;
+      wrap.setAttribute("role","region");
+      wrap.setAttribute("aria-label","Table in response");
+      const table = document.createElement("table");
+      function tableRow(values,header) {
+        const tr = document.createElement("tr");
+        columns.forEach((_,j) => {
+          const cell = document.createElement(header ? "th" : "td");
+          if (header) cell.scope = "col";
+          cell.dir = "auto";
+          appendInline(cell,values[j] ?? "");
+          tr.append(cell);
+        });
+        return tr;
+      }
+      const thead = document.createElement("thead"), tbody = document.createElement("tbody");
+      thead.append(tableRow(columns,true));
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|") &&
+             tableCells(lines[i]).length === columns.length) {
+        tbody.append(tableRow(tableCells(lines[i++]),false));
+      }
+      table.append(thead,tbody);
+      wrap.append(table);
+      block.append(wrap);
+      continue;
+    }
+    const head = line.match(heading);
+    if (head) {
+      const h = document.createElement(head[1].length === 1 ? "h2" : "h3");
+      h.dir = "auto";
+      appendInline(h,head[2]);
+      block.append(h);
+      i++;
+      continue;
+    }
+    if (quote.test(line)) {
+      const quoted = document.createElement("blockquote"), text = [];
+      quoted.dir = "auto";
+      while (i < lines.length && quote.test(lines[i])) text.push(lines[i++].match(quote)[1]);
+      appendInline(quoted,text.join("\n"));
+      block.append(quoted);
+      continue;
+    }
+    const item = line.match(listItem);
+    if (item) {
+      const ordered = !!item[2], list = document.createElement(ordered ? "ol" : "ul");
+      if (ordered) list.start = Number(item[2]);
+      while (i < lines.length) {
+        const next = lines[i].match(listItem);
+        if (!next || !!next[2] !== ordered) break;
+        const li = document.createElement("li");
+        li.dir = "auto";
+        appendInline(li,next[3]);
+        list.append(li);
+        i++;
+      }
+      block.append(list);
+      continue;
+    }
+    const text = document.createElement("p"), paragraph = [lines[i++]];
+    text.dir = "auto";
+    while (i < lines.length && lines[i].trim() && !heading.test(lines[i]) && !quote.test(lines[i]) &&
+           !listItem.test(lines[i]) && !looksLikeTable(lines[i],lines[i+1])) paragraph.push(lines[i++]);
+    appendInline(text,paragraph.join("\n"));
+    block.append(text);
+  }
+}
 function appendReplyText(block, content) {
   // Only a narrow, text-only subset. Provider text is never inserted as HTML.
   const tokens = [];
@@ -409,11 +512,7 @@ function appendReplyText(block, content) {
   pushProse();
   for (const token of tokens) {
     if (token.kind === "text") {
-      if (!token.content.trim()) continue;
-      const text = document.createElement("p");
-      text.dir = "auto";
-      text.textContent = token.content;
-      block.append(text);
+      appendProse(block,token.content);
       continue;
     }
     const figure = document.createElement("figure");
