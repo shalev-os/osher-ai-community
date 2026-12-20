@@ -18,16 +18,18 @@ class Element {
   focus() {}
   blur() {}
 }
-async function test(fail) {
+async function test(fail, queue = false) {
   const elems = new Map();
   const el = (key) => { if (!elems.has(key)) elems.set(key,new Element()); return elems.get(key); };
   let settle = null, sends = 0;
+  const sent = [];
   const json = (data, ok=true) => ({type:"basic",status:ok?200:502,ok,json:async () => data});
-  const fetch = (path) => {
+  const fetch = (path, request) => {
     if (path === "./status") return Promise.resolve(json({demo:false,history:true,local_enabled:false}));
     if (path === "./chats/list") return Promise.resolve(json({chats:[]}));
     assert.equal(path, "./chats/send");
     sends++;
+    sent.push(JSON.parse(request.body));
     return new Promise(resolve => { settle = resolve; });
   };
   runInNewContext(readFileSync("static/app.js","utf8"),{
@@ -67,10 +69,26 @@ async function test(fail) {
   assert.equal(typing.attrs.role,"status");
   assert.equal(typing.children.filter(node => node.className === "typing-dot").length,3);
   assert.ok(el("chat").children.some(node => node.className === "msg mine"));
+  assert.equal(el("send").disabled,false);
+  if (queue) {
+    el("prompt").value = "הודעה שנייה";
+    submit();
+    assert.equal(sends,1);
+    assert.ok(el("chat").children.some(node => node.className === "msg mine queued-message"));
+  }
   settle(fail ? json({error:"provider"},false) : json({id:"id",answer:"ok"}));
   await new Promise(resolve => setImmediate(resolve));
+  if (queue && !fail) {
+    assert.equal(sends,2);
+    assert.equal(sent[1].id,"id");
+    assert.equal(sent[1].message,"הודעה שנייה");
+    settle(json({id:"id",answer:"second answer"}));
+    await new Promise(resolve => setImmediate(resolve));
+  } else {
+    assert.equal(sends,1);
+  }
   assert.ok(!el("chat").children.some(node => node.className === "typing-indicator"));
-  assert.equal(el("prompt").value,fail?"שלום, זו בדיקה":"");
-  assert.equal(el("chat").children.filter(node=>node.className==="msg").length,fail?0:1);
+  assert.equal(el("prompt").value,fail?(queue?"שלום, זו בדיקה\n\nהודעה שנייה":"שלום, זו בדיקה"):"");
+  assert.equal(el("chat").children.filter(node=>node.className==="msg").length,fail?0:queue?2:1);
 }
-(async () => { await test(false); await test(true); console.log("Typing: pending/success, pending/failure and duplicate send passed."); })().catch(e=>{console.error(e);process.exitCode=1;});
+(async () => { await test(false); await test(true); await test(false,true); await test(true,true); console.log("Typing and sequential send: success, failure and draft recovery passed."); })().catch(e=>{console.error(e);process.exitCode=1;});

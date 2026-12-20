@@ -148,7 +148,7 @@ function tabSet() {
 const threads = {local:tabSet(), openai:tabSet()};
 const tabbar = byId("chat-tabbar"), openTabs = byId("chat-tabs");
 const encoder = new TextEncoder();
-let pendingMessage = null;
+let pendingMessage = null, queuedMessage = null;
 let mode = "openai", localEnabled = false, busy = false, session = false, saved = false, list = [], model = "Local model";
 const notices = {
   access: "Your private session expired. Refresh and sign in again.",
@@ -218,6 +218,7 @@ function clearSession() {
   selectWorkspace(false);
   saved = false;
   pendingMessage = null;
+  queuedMessage = null;
   threads.local = tabSet();
   threads.openai = tabSet();
   list = [];
@@ -360,6 +361,17 @@ function render() {
     }
     chat.append(typing);
   }
+  if (queuedMessage !== null) {
+    const queued = document.createElement("article");
+    queued.className = "msg mine queued-message";
+    const tag = document.createElement("strong");
+    tag.textContent = "Queued";
+    const text = document.createElement("p");
+    text.dir = "auto";
+    text.textContent = queuedMessage;
+    queued.append(tag,text);
+    chat.append(queued);
+  }
   byId("chat-actions").hidden = !(session && saved && thread.id);
   byId("chat-title").textContent = thread.title;
   byId("rename-form").hidden = true;
@@ -369,10 +381,12 @@ function render() {
 function updateControls() {
   const blocked = !session || busy;
   for (const button of [...switchers, byId("reset"), byId("new-saved"), byId("add-chat-tab"),
-    byId("rename"), byId("delete"), byId("export"), send, ...savedList.querySelectorAll("button"), ...openTabs.querySelectorAll("button")]) {
+    byId("rename"), byId("delete"), byId("export"), ...savedList.querySelectorAll("button"), ...openTabs.querySelectorAll("button")]) {
     button.disabled = blocked;
   }
-  promptBox.readOnly = blocked;
+  const canCompose = session && (!busy || (pendingMessage !== null && queuedMessage === null));
+  send.disabled = !canCompose;
+  promptBox.readOnly = !canCompose;
 }
 async function work(action, target = feedback) {
   if (!session || busy) return;
@@ -597,36 +611,48 @@ byId("export").addEventListener("click", () => work(async () => {
 byId("composer").addEventListener("submit", (event) => {
   event.preventDefault();
   const content = promptBox.value.trim();
-  if (!content || busy || !session) return;
+  if (!content || !session) return;
   if (encoder.encode(content).length > 3500) { feedback.textContent = notices.size; return; }
+  if (busy) {
+    if (pendingMessage === null || queuedMessage !== null) return;
+    queuedMessage = content;
+    promptBox.value = "";
+    render();
+    return;
+  }
   work(async () => {
     feedback.textContent = "";
+    const thread = current();
     pendingMessage = content;
     promptBox.value = "";
     render();
     try {
-      const thread = current();
-      let result;
-      if (saved) {
-        result = await request("chats/send", {mode, id:thread.id, message:content});
-        thread.id = result.id;
-        if (!thread.title) thread.title = Array.from(content.replace(/\s+/g, " ")).slice(0, 80).join("");
-      } else {
-        const pending = {role:"user", content};
-        const messages = [4, 2, 0].map((count) => [...(count ? thread.messages.slice(-count) : []), pending])
-          .find((batch) => batch.reduce((n, msg) => n + encoder.encode(msg.content).length, 0) <= 3500);
-        result = await request("chat", {mode, messages});
-      }
-      thread.messages.push({role:"user",content},{role:"assistant",content:result.answer});
-      if (!thread.title) thread.title = Array.from(content.replace(/\s+/g," ")).slice(0,80).join("");
-    } catch (error) {
-      if (session) promptBox.value = content;
-      throw error;
-    } finally {
-      if (pendingMessage !== null) {
-        pendingMessage = null;
+      while (pendingMessage !== null && session) {
+        const message = pendingMessage;
+        let result;
+        if (saved) {
+          result = await request("chats/send", {mode, id:thread.id, message});
+          thread.id = result.id;
+        } else {
+          const pending = {role:"user", content:message};
+          const messages = [4,2,0].map((count) => [...(count ? thread.messages.slice(-count) : []),pending])
+            .find((batch) => batch.reduce((n, msg) => n + encoder.encode(msg.content).length, 0) <= 3500);
+          result = await request("chat", {mode,messages});
+        }
+        thread.messages.push({role:"user",content:message},{role:"assistant",content:result.answer});
+        if (!thread.title) thread.title = Array.from(message.replace(/\s+/g," ")).slice(0,80).join("");
+        pendingMessage = queuedMessage;
+        queuedMessage = null;
         render();
       }
+    } catch (error) {
+      if (session) {
+        promptBox.value = [pendingMessage,queuedMessage,promptBox.value].filter(Boolean).join("\n\n");
+      }
+      throw error;
+    } finally {
+      pendingMessage = queuedMessage = null;
+      if (session) render();
     }
     await updateSaved();
   });
@@ -680,6 +706,12 @@ async function loadServer(path, payload) {
   }
 }
 byId("choose-workspace").addEventListener("click", () => workspacePicker.showModal());
+byId("starter-server").addEventListener("click", () => selectWorkspace(true));
+byId("starter-history").addEventListener("click", () => {
+  if (!saved || !session) return;
+  if (mobile.matches && !drawer.open) byId("saved").click();
+  search.focus();
+});
 byId("use-chat").addEventListener("click", () => selectWorkspace(false));
 byId("use-server").addEventListener("click", () => selectWorkspace(true));
 byId("server-refresh").addEventListener("click", () => loadServer("server/status", {}));
@@ -695,6 +727,8 @@ request("status").then((cfg) => {
   if (typeof cfg.demo !== "boolean" || typeof cfg.history !== "boolean") throw Error(notices.access);
   session = true;
   byId("choose-workspace").hidden = cfg.server_controls !== true;
+  byId("starter-server").hidden = cfg.server_controls !== true;
+  byId("starter-history").hidden = cfg.history !== true;
   localEnabled = cfg.local_enabled === true;
   model = cfg.local_model ?? "Local model";
   byId("local-model").textContent = model;

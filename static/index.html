@@ -59,12 +59,10 @@
           <div class="welcome-mark" aria-hidden="true">✦</div>
           <h1>How can I help?</h1>
           <div class="examples" aria-label="Prompt starters">
-            <button type="button" data-prompt="Help me diagnose an issue. Here are the symptoms: ">Diagnose an issue <span>↖</span></button>
-            <button type="button" data-prompt="Rewrite the following in plain, concise English: ">Polish my writing <span>↖</span></button>
-            <button type="button" data-prompt="Summarize the following and suggest three next steps: ">Summarize and plan <span>↖</span></button>
-            <button type="button" data-prompt="ענה בעברית טבעית. הסבר בפשטות את הנושא הבא: ">Explain in Hebrew <span>↖</span></button>
-            <button type="button" data-prompt="Turn the following notes into a checklist with priorities: ">Make a checklist <span>↖</span></button>
-            <button type="button" data-prompt="Compare these options. Give me the main trade-offs and a recommendation: ">Compare options <span>↖</span></button>
+            <button type="button" id="starter-server" hidden>Check server status <span>↖</span></button>
+            <button type="button" id="starter-history" hidden>Find a previous chat <span>↖</span></button>
+            <button type="button" data-prompt="Help me troubleshoot a service on my server. Start with read-only checks. Here are the symptoms: ">Troubleshoot a service <span>↖</span></button>
+            <button type="button" data-prompt="Help me plan and verify a change on my server. Separate the preview, approval, and rollback. The change is: ">Plan a server change <span>↖</span></button>
           </div>
         </div>
       </div>

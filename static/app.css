@@ -406,3 +406,6 @@ html,body,.workspace{background-color:var(--header-solid)}
   :root[data-compact-keyboard=true] #composer .privacy{display:none}
   :root[data-compact-keyboard=true] .entry textarea{min-height:44px;max-height:56px}
 }
+
+.queued-message{border:1px dashed var(--line);opacity:.8}
+#empty .examples{grid-template-columns:repeat(2,minmax(0,1fr))}
