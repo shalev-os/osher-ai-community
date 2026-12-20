@@ -129,8 +129,14 @@ function placeHistory() {
 mobile.addEventListener("change", placeHistory);
 placeHistory();
 const switchers = [...document.querySelectorAll("[data-mode]")];
-const newThread = () => ({id: null, title: "", messages: []});
-const threads = {local: newThread(), openai: newThread()};
+const TAB_LIMIT = 10;
+const newThread = () => ({id:null,title:"",messages:[],draft:"",scroll:null});
+function tabSet() {
+  const first = newThread();
+  return {open:[first], selected:first};
+}
+const threads = {local:tabSet(), openai:tabSet()};
+const tabbar = byId("chat-tabbar"), openTabs = byId("chat-tabs");
 const encoder = new TextEncoder();
 let pendingMessage = null;
 let mode = "openai", localEnabled = false, busy = false, session = false, saved = false, list = [], model = "Local model";
@@ -147,15 +153,50 @@ const notices = {
   history: "Saved chats are unavailable. Your request was not retried.",
   missing: "This chat is no longer available.",
   mode_disabled: "Local AI is disabled. No message was sent.",
+  tab_limit: "Close a tab before opening another. Saved chats will not be deleted.",
   changed: "This chat changed in another tab. Open it again before sending.",
 };
-const current = () => threads[mode];
+const current = () => threads[mode].selected;
+const currentTabs = () => threads[mode].open;
+function saveView() {
+  current().draft = promptBox.value;
+  current().scroll = chat.scrollTop;
+}
+function showCurrent() {
+  promptBox.value = current().draft;
+  feedback.textContent = "";
+  render();
+  if (current().scroll !== null) chat.scrollTop = current().scroll;
+  renderSaved();
+  updateControls();
+}
+function activateTab(thread) {
+  if (thread === current()) return;
+  saveView();
+  threads[mode].selected = thread;
+  showCurrent();
+}
+function removeTab(thread) {
+  const tabs = currentTabs(), oldIndex = tabs.indexOf(thread);
+  if (oldIndex === -1) return;
+  const selected = thread === current();
+  tabs.splice(oldIndex,1);
+  if (tabs.length === 0) tabs.push(newThread());
+  if (selected) {
+    threads[mode].selected = tabs[Math.min(oldIndex,tabs.length-1)];
+    showCurrent();
+  } else {
+    renderTabs();
+    renderSaved();
+    updateControls();
+  }
+}
 function clearSession() {
   session = false;
   saved = false;
   pendingMessage = null;
-  threads.local = newThread();
-  threads.openai = newThread();
+  threads.local = tabSet();
+  threads.openai = tabSet();
   list = [];
   search.value = "";
   savedList.replaceChildren();
@@ -188,7 +229,61 @@ function errorText(error) {
   return Object.values(notices).includes(error.message)
     ? error.message : "No response. Nothing was retried or sent to another model.";
 }
+function renderTabs() {
+  tabbar.hidden = !session;
+  openTabs.replaceChildren();
+  if (!session) return;
+  for (const [index,thread] of currentTabs().entries()) {
+    const label = thread.title || (index === 0 ? "New chat" : "New chat " + (index + 1));
+    const item = document.createElement("div");
+    item.className = "chat-tab";
+    if (thread === current()) item.dataset.active = "true";
+    const select = document.createElement("button");
+    select.type = "button";
+    select.className = "chat-tab-select";
+    select.setAttribute("aria-pressed", String(thread === current()));
+    select.title = label;
+    const text = document.createElement("span");
+    text.textContent = label;
+    text.dir = "auto";
+    select.append(text);
+    select.addEventListener("click", () => {
+      if (!session || busy) return;
+      activateTab(thread);
+      const active = openTabs.querySelector(".chat-tab-select[aria-pressed=true]");
+      active?.focus({preventScroll:true});
+      active?.scrollIntoView({block:"nearest",inline:"nearest"});
+    });
+    select.addEventListener("keydown", (event) => {
+      const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+      if (!delta || busy) return;
+      event.preventDefault();
+      const tabs = currentTabs();
+      activateTab(tabs[(index + delta + tabs.length) % tabs.length]);
+      const active = openTabs.querySelector(".chat-tab-select[aria-pressed=true]");
+      active?.focus({preventScroll:true});
+      active?.scrollIntoView({block:"nearest",inline:"nearest"});
+    });
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "chat-tab-close";
+    close.title = "Close tab";
+    close.setAttribute("aria-label", "Close tab: " + label);
+    close.append(glyph("close"));
+    close.addEventListener("click", () => {
+      if (!session || busy) return;
+      const draft = thread === current() ? promptBox.value : thread.draft;
+      if (draft.trim() && !confirm("Close this tab and discard its unsent draft? Saved messages are kept.")) return;
+      removeTab(thread);
+      openTabs.querySelector(".chat-tab-select[aria-pressed=true]")?.focus({preventScroll:true});
+    });
+    item.append(select,close);
+    openTabs.append(item);
+  }
+  updateControls();
+}
 function render() {
+  renderTabs();
   const thread = current();
   chat.replaceChildren();
   const waiting = pendingMessage !== null;
@@ -250,8 +345,8 @@ function render() {
 }
 function updateControls() {
   const blocked = !session || busy;
-  for (const button of [...switchers, byId("reset"), byId("new-saved"),
-    byId("rename"), byId("delete"), byId("export"), send, ...savedList.querySelectorAll("button")]) {
+  for (const button of [...switchers, byId("reset"), byId("new-saved"), byId("add-chat-tab"),
+    byId("rename"), byId("delete"), byId("export"), send, ...savedList.querySelectorAll("button"), ...openTabs.querySelectorAll("button")]) {
     button.disabled = blocked;
   }
   promptBox.readOnly = blocked;
@@ -286,14 +381,30 @@ function renderSaved() {
     date.textContent = new Date(item.updated).toLocaleString();
     button.append(title, date);
     button.disabled = busy;
-    button.addEventListener("click", () => work(async () => {
-      threads[mode] = await request("chats/read", {mode, id:item.id});
-      promptBox.value = "";
-      feedback.textContent = "";
-      render();
-      renderSaved();
-      if (drawer.open) closePanel();
-    }, historyFeedback));
+    button.addEventListener("click", () => {
+      if (!session || busy) return;
+      const existing = currentTabs().find((thread) => thread.id === item.id);
+      if (existing) {
+        activateTab(existing);
+        if (drawer.open) closePanel();
+        return;
+      }
+      work(async () => {
+        const replaceInitial = currentTabs().length === 1 && !current().id &&
+          !current().messages.length && !promptBox.value.trim();
+        if (!replaceInitial && currentTabs().length >= TAB_LIMIT) throw Error(notices.tab_limit);
+        const loaded = {...newThread(), ...await request("chats/read", {mode,id:item.id})};
+        if (replaceInitial) {
+          threads[mode].open[0] = loaded;
+          threads[mode].selected = loaded;
+          showCurrent();
+        } else {
+          currentTabs().push(loaded);
+          activateTab(loaded);
+        }
+        if (drawer.open) closePanel();
+      }, historyFeedback);
+    });
     const more = document.createElement("button");
     more.type = "button";
     more.className = "glyph-button saved-more";
@@ -334,10 +445,8 @@ function renderSaved() {
       if (!confirm("Delete this saved chat? This cannot be undone.")) return;
       work(async () => {
         await request("chats/delete", {mode, id:item.id});
-        if (current().id === item.id) {
-          threads[mode] = newThread();
-          render();
-        }
+        const tab = currentTabs().find((thread) => thread.id === item.id);
+        if (tab) removeTab(tab);
         await updateSaved();
         historyFeedback.textContent = "Chat deleted.";
         byId("new-saved").focus();
@@ -370,6 +479,7 @@ function closePanel() {
 drawer.addEventListener("close", () => byId("saved").setAttribute("aria-expanded", "false"));
 function changeMode(value) {
   if (!session || busy || mode === value || (value === "local" && !localEnabled)) return;
+  saveView();
   mode = value;
   byId("history-mode").textContent = mode === "local" ? "Local chats" : "OpenAI chats";
   promptBox.value = "";
@@ -379,17 +489,18 @@ function changeMode(value) {
   switchers.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
   note.textContent = mode === "local" ? "Local · Messages stay on your server."
     : "Cloud · Sending shares your message and a short context from this cloud chat with OpenAI.";
-  feedback.textContent = "";
-  render();
+  showCurrent();
   work(updateSaved, historyFeedback);
 }
 function startNew() {
   if (!session || busy) return;
-  threads[mode] = newThread();
-  promptBox.value = "";
-  feedback.textContent = "";
-  render();
-  renderSaved();
+  if (currentTabs().length >= TAB_LIMIT) {
+    (drawer.open ? historyFeedback : feedback).textContent = notices.tab_limit;
+    return;
+  }
+  const thread = newThread();
+  currentTabs().push(thread);
+  activateTab(thread);
   closePanel();
   promptBox.focus();
 }
@@ -400,6 +511,7 @@ empty.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListe
   promptBox.focus();
 }));
 byId("reset").addEventListener("click", startNew);
+byId("add-chat-tab").addEventListener("click", startNew);
 byId("new-saved").addEventListener("click", startNew);
 byId("saved").addEventListener("click", () => {
   if (!saved || !mobile.matches || drawer.open) return;
@@ -437,8 +549,7 @@ byId("delete").addEventListener("click", () => {
   if (!confirm("Delete this saved chat? This cannot be undone.")) return;
   work(async () => {
     await request("chats/delete", {mode, id:current().id});
-    threads[mode] = newThread();
-    render();
+    removeTab(current());
     await updateSaved();
     feedback.textContent = "Chat deleted.";
   });
@@ -480,6 +591,7 @@ byId("composer").addEventListener("submit", (event) => {
         result = await request("chat", {mode, messages});
       }
       thread.messages.push({role:"user",content},{role:"assistant",content:result.answer});
+      if (!thread.title) thread.title = Array.from(content.replace(/\s+/g," ")).slice(0,80).join("");
     } catch (error) {
       if (session) promptBox.value = content;
       throw error;

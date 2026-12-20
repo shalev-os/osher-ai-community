@@ -355,3 +355,25 @@ html,body,.workspace{background-color:var(--header-solid)}
 @media(hover:hover){.saved-more:not(:focus-visible):not([aria-expanded=true]){opacity:.55}.saved-row:hover .saved-more{opacity:1}}
 .wordmark>span{font-family:inherit;font-size:.76rem;letter-spacing:.01em}
 @media(max-width:380px){.wordmark>span{font-size:.68rem}}
+
+/* Scrollable workspace tabs, separate from durable saved chat history. */
+.chat-tabbar{
+  display:flex;flex:none;align-items:center;gap:4px;padding:2px 10px;
+  min-width:0;border-bottom:1px solid var(--line);background:var(--header-solid);
+}
+.chat-tabs{flex:1 1 auto;display:flex;align-items:center;gap:5px;min-width:0;overflow:auto;
+  overscroll-behavior-inline:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent;padding:3px}
+.chat-tab{flex:0 0 auto;display:flex;align-items:center;min-width:100px;max-width:min(200px,64vw);
+  border:1px solid transparent;border-radius:9px;background:var(--tile)}
+.chat-tab[data-active=true]{border-color:var(--line);background:var(--surface)}
+.chat-tab-select,.chat-tab-close{background:transparent;border-color:transparent;min-height:39px}
+.chat-tab-select{flex:1;min-width:0;display:block;text-align:start;padding:4px 8px;font-size:.82rem}
+.chat-tab-select span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-tab-close{display:grid;place-items:center;width:37px;padding:0;color:var(--soft)}
+.chat-tab-close .glyph{width:15px;height:15px}
+.chat-tabbar>#add-chat-tab{flex:0 0 44px}
+@media(max-width:760px){
+.chat-tabbar{padding-inline:max(5px,env(safe-area-inset-left)) max(5px,env(safe-area-inset-right))}
+.chat-tab-select,.chat-tab-close{min-height:44px}
+.chat-tab-close{width:44px}
+}

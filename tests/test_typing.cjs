@@ -14,6 +14,7 @@ class Element {
   prepend(...children) { this.children.unshift(...children); }
   replaceChildren(...children) { this.children = children; }
   querySelectorAll() { return []; }
+  querySelector() { return null; }
   focus() {}
 }
 async function test(fail) {
@@ -46,6 +47,15 @@ async function test(fail) {
   el("reset-preferences").listeners.click();
   assert.equal(el("documentElement").dataset.glass,"clear");
   assert.equal(el("app-clock").hidden,false);
+  el("prompt").value = "טיוטה בטאב הראשון";
+  el("add-chat-tab").listeners.click();
+  assert.equal(el("chat-tabs").children.length,2);
+  assert.equal(el("prompt").value,"");
+  el("chat-tabs").children[0].children[0].listeners.click();
+  assert.equal(el("prompt").value,"טיוטה בטאב הראשון");
+  el("chat-tabs").children[1].children[1].listeners.click();
+  assert.equal(el("chat-tabs").children.length,1);
+  assert.equal(el("prompt").value,"טיוטה בטאב הראשון");
   el("prompt").value = "שלום, זו בדיקה";
   const submit = () => el("composer").listeners.submit({preventDefault(){}});
   submit();

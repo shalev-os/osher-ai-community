@@ -39,6 +39,10 @@
           <button type="button" data-mode="openai" aria-pressed="true"><span>OpenAI</span><small>Cloud · usage-based</small></button>
         </div>
       </div>
+      <nav id="chat-tabbar" class="chat-tabbar" aria-label="Open conversations" hidden>
+        <div id="chat-tabs" class="chat-tabs" role="group" aria-label="Conversation tabs"></div>
+        <button id="add-chat-tab" class="glyph-button" type="button" title="New tab" aria-label="New tab"><svg class="glyph" aria-hidden="true"><use href="#glyph-plus"></use></svg></button>
+      </nav>
       <p id="mode-note" class="sr-only" aria-live="polite">OpenAI · Sending shares your message and recent chat context with OpenAI.</p>
       <div id="chat-actions" class="chat-actions" hidden>
         <strong id="chat-title" dir="auto"></strong>
