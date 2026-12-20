@@ -38,7 +38,7 @@ async function test(fail, queue = false) {
     TextEncoder, document:{getElementById:el,querySelector:el,querySelectorAll:()=>[],
       documentElement:el("documentElement"),addEventListener(){},createElement:(tag)=>Object.assign(new Element(),{tag}),createElementNS:()=>new Element(),createTextNode:(textContent)=>({textContent})},
     window:{addEventListener(){}},navigator:{},matchMedia:()=>({matches:false,addEventListener(){}}),
-    localStorage:{getItem:()=>null},fetch,setTimeout,setInterval:()=>0
+    localStorage:{getItem:()=>null},fetch,setTimeout,clearTimeout,setInterval:()=>0
   });
   await new Promise(resolve => setImmediate(resolve));
   assert.match(el("app-clock").textContent,/\p{Nd}/u);
@@ -127,7 +127,7 @@ async function testRestore() {
     window:{addEventListener(name,fn){handlers[name]=fn;}},navigator:{},
     matchMedia:()=>({matches:false,addEventListener(){}}),
     localStorage:{getItem:()=>null},sessionStorage:{getItem:(k)=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:(k)=>values.delete(k)},
-    fetch,setTimeout,setInterval:()=>0,
+    fetch,setTimeout,clearTimeout,setInterval:()=>0,
   });
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(reads,[second]);

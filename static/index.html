@@ -87,6 +87,7 @@
       <div class="server-actions">
         <button id="server-snapshot" type="button" disabled title="Draft a chat with this snapshot">Analyze snapshot</button>
         <button id="server-export" type="button" disabled>Export report</button>
+        <button id="server-model-library" type="button" aria-haspopup="dialog" hidden>Local models</button>
         <button id="server-pause" type="button" disabled>Pause new requests</button>
       </div>
       <p class="server-disclosure">Analyze snapshot creates an unsent draft. Export downloads the measurements without sending them to a provider.</p>
@@ -99,6 +100,18 @@
     <div class="workspace-options">
       <button type="button" id="use-chat" aria-pressed="true">Chat</button>
       <button type="button" id="use-server" aria-pressed="false">Server</button>
+      <button type="button" id="use-models" aria-haspopup="dialog" hidden>Models</button>
+    </div>
+  </dialog>
+  <dialog id="models-dialog" aria-labelledby="models-heading">
+    <div class="settings-head"><h2 id="models-heading">Local models</h2><form method="dialog"><button class="glyph-button" type="submit" aria-label="Close models"><svg class="glyph" aria-hidden="true"><use href="#glyph-close"></use></svg></button></form></div>
+    <div class="models-body">
+      <p>Manage downloads on your private Ollama server. This does not change the chat provider.</p>
+      <div class="models-toolbar"><p id="models-state" role="status">Checking Ollama…</p><button id="models-refresh" type="button">Refresh</button></div>
+      <div id="models-job" hidden><p id="models-progress-text" role="status"></p><progress id="models-progress" max="100" aria-label="Current download layer"></progress></div>
+      <ul id="models-catalog" aria-label="Available models"></ul>
+      <details id="models-other" hidden><summary>Other installed models</summary><ul id="models-other-list"></ul><p>Models outside this catalogue are listed only.</p></details>
+      <p id="models-feedback" role="status"></p>
     </div>
   </dialog>
   <dialog id="settings-dialog" aria-labelledby="settings-title">

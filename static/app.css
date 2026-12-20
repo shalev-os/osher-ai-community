@@ -443,3 +443,14 @@ html,body,.workspace{background-color:var(--header-solid)}
 .server-metrics dt{margin-bottom:2px}
 .server-metrics dd{font-variant-numeric:tabular-nums}
 .server-metrics [id="ops-load"],.server-metrics [id="ops-memory"]{font-size:clamp(.94rem,3vw,1.22rem)}
+#models-dialog{width:min(560px,calc(100% - 24px));max-height:min(720px,calc(100dvh - 30px));background:var(--surface);padding:0;overflow:hidden;border-radius:16px}
+#models-dialog[open]{display:flex;flex-direction:column}
+.models-body{padding:0 14px 12px;min-height:0;overflow:auto;overscroll-behavior:contain}
+.models-body p{font-size:.86rem;color:var(--soft)}
+.models-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#models-catalog{padding:0;margin:9px 0;list-style:none;display:grid;gap:7px}
+#models-catalog li{display:flex;gap:9px;justify-content:space-between;align-items:center;padding:9px;border:1px solid var(--line);border-radius:10px}
+#models-catalog small{display:block;color:var(--soft);margin-block:2px}
+#models-catalog button{flex:none}
+#models-progress{width:100%;accent-color:var(--accent)}
+#workspace-picker .workspace-options:has(#use-models:not([hidden])){grid-template-columns:repeat(3,minmax(0,1fr))}

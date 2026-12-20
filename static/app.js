@@ -181,6 +181,16 @@ const encoder = new TextEncoder();
 let pendingMessage = null, queuedMessage = null, pendingDelta = "", cloudStream = false;
 let mode = "openai", localEnabled = false, busy = false, session = false, saved = false, list = [], model = "Local model";
 const notices = {
+  model_invalid: "That local model or action is unavailable.",
+  model_unavailable: "The local Ollama service is unavailable.",
+  model_protected: "This model is protected because it is configured or kept for rollback.",
+  model_installed: "This model is already installed.",
+  model_missing: "This local model is no longer installed.",
+  model_storage: "Not enough space on the server for this download.",
+  model_running: "This model is currently loaded and was not removed.",
+  model_busy: "A model operation is already in progress.",
+  model_plan_expired: "The confirmation expired. Request the action again.",
+  model_operation_failed: "Ollama did not confirm completion. Refresh inventory before trying again.",
   access: "Your private session expired. Refresh and sign in again.",
   origin: "This request did not come from the authorized address.",
   busy: "A request is already running. Try again when it finishes.",
@@ -286,6 +296,12 @@ function clearSession(preserveTabs = false) {
   if (!preserveTabs) try { sessionStorage.removeItem(TAB_STORAGE); } catch { /* unavailable */ }
   session = false;
   byId("choose-workspace").hidden = true;
+  byId("use-models").hidden = true;
+  byId("server-model-library").hidden = true;
+  clearTimeout(modelPoll);
+  if (modelsDialog.open) modelsDialog.close();
+  modelCatalog.replaceChildren();
+  byId("models-other-list").replaceChildren();
   selectWorkspace(false);
   saved = false;
   pendingMessage = null;
@@ -1108,12 +1124,112 @@ byId("server-pause").addEventListener("click", () => {
     loadServer("server/admission", {paused});
   }
 });
+const modelsDialog = byId("models-dialog"), modelCatalog = byId("models-catalog");
+let modelPoll, modelBusy = false;
+function openModels() {
+  if (!session || byId("use-models").hidden) return;
+  if (workspacePicker.open) workspacePicker.close();
+  modelsDialog.showModal();
+  refreshModels();
+}
+function modelSize(size) {
+  return Number.isFinite(size) ? (size/1e9).toFixed(1) + " GB" : "Size unavailable";
+}
+function scheduleModelPoll() {
+  clearTimeout(modelPoll);
+  if (modelsDialog.open) modelPoll = setTimeout(refreshModels,2200);
+}
+async function changeModelInventory(action, row) {
+  if (!session || modelBusy) return;
+  const verb = action === "install" ? "Install" : "Remove";
+  const note = action === "install" ? " The download may use about " + row.estimated_mb + " MB." : " This removes the local model, not any saved chats.";
+  modelBusy = true;
+  byId("models-feedback").textContent = "";
+  try {
+    const plan = await request("models/plan",{action,tag:row.tag});
+    if (!modelsDialog.open || plan.tag !== row.tag || plan.action !== action || typeof plan.token !== "string") return;
+    if (!confirm(verb + " " + plan.tag + "?" + note)) return;
+    await request("models/approve",{token:plan.token});
+    byId("models-feedback").textContent = action === "install" ? "Download started." : "Removal started.";
+  } catch (error) {
+    byId("models-feedback").textContent = errorText(error);
+  } finally {
+    modelBusy = false;
+    if (modelsDialog.open) refreshModels();
+  }
+}
+function modelRow(row, blocked) {
+  const li = document.createElement("li");
+  const content = document.createElement("div");
+  const title = document.createElement("strong"), detail = document.createElement("small"), status = document.createElement("small");
+  title.textContent = row.title;
+  detail.textContent = row.note;
+  status.textContent = row.installed === null ? "Inventory unavailable" : row.installed ?
+    ("Installed · " + modelSize(row.size) + (row.protected ? " · Protected" : "")) : ("Download · ~" + row.estimated_mb + " MB");
+  content.append(title,detail,status);
+  li.append(content);
+  if (row.installed !== null) {
+    const button = document.createElement("button"), action = row.installed ? "remove" : "install";
+    button.type = "button";
+    button.textContent = action === "install" ? "Install" : "Remove";
+    button.setAttribute("aria-label",button.textContent + " " + row.title);
+    button.disabled = blocked || (row.installed && row.protected);
+    button.addEventListener("click", () => changeModelInventory(action,row));
+    li.append(button);
+  }
+  return li;
+}
+async function refreshModels() {
+  if (!session || !modelsDialog.open || modelBusy) return;
+  clearTimeout(modelPoll);
+  modelBusy = true;
+  byId("models-refresh").disabled = true;
+  try {
+    const result = await request("models/status",{});
+    if (!modelsDialog.open || !session) return;
+    const success = result.available === true;
+    byId("models-state").textContent = success ? "Ollama connected" : "Ollama unavailable";
+    byId("models-other").hidden = !success || !result.others?.length;
+    const otherList = byId("models-other-list");
+    otherList.replaceChildren();
+    for (const model of (result.others ?? [])) {
+      const row = document.createElement("li");
+      row.textContent = model.tag + " · " + modelSize(model.size);
+      otherList.append(row);
+    }
+    const action = result.job, active = action?.state === "running";
+    modelCatalog.replaceChildren(...result.catalog.map(row => modelRow(row,active || !success)));
+    byId("models-job").hidden = !action;
+    if (action) {
+      const desc = {checking:"Checking model",downloading:"Downloading",verifying:"Verifying files",removing:"Removing",complete:"Completed",failed:"Not completed"};
+      byId("models-progress-text").textContent = (desc[action.stage] || "Working") + " · " + action.tag +
+        (action.error ? " · " + (notices[action.error] || notices.model_operation_failed) : "");
+      const progress = byId("models-progress");
+      progress.hidden = !active;
+      if (Number.isFinite(action.layer_percent)) progress.value = action.layer_percent;
+      else progress.removeAttribute("value");
+    }
+    if (active) scheduleModelPoll();
+  } catch (error) {
+    if (modelsDialog.open) byId("models-feedback").textContent = errorText(error);
+  } finally {
+    modelBusy = false;
+    byId("models-refresh").disabled = false;
+  }
+}
+byId("use-models").addEventListener("click", openModels);
+byId("server-model-library").addEventListener("click", openModels);
+byId("models-refresh").addEventListener("click",refreshModels);
+modelsDialog.addEventListener("close", () => clearTimeout(modelPoll));
+
 updateControls();
 request("status").then((cfg) => {
   if (typeof cfg.demo !== "boolean" || typeof cfg.history !== "boolean") throw Error(notices.access);
   session = true;
   cloudStream = cfg.cloud_stream === true && typeof TextDecoder === "function";
   byId("choose-workspace").hidden = cfg.server_controls !== true;
+  byId("use-models").hidden = cfg.model_library !== true;
+  byId("server-model-library").hidden = cfg.model_library !== true;
   byId("starter-server").hidden = cfg.server_controls !== true;
   byId("starter-history").hidden = cfg.history !== true;
   localEnabled = cfg.local_enabled === true;

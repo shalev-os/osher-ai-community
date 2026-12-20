@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 from history import History, HistoryError
 from server_metrics import snapshot as host_snapshot
+from model_manager import ModelManager, ModelActionError
 
 LOCAL_MODELS = ("qwen3:1.7b", "qwen3:4b-instruct-2507-q4_K_M", "dicta-il/DictaLM-3.0-1.7B-Thinking:q4_k_m")
 
@@ -278,6 +279,7 @@ def handler(cfg, allowed, provider=answer, streaming_provider=stream_openai):
     local_enabled = cfg.get("local_enabled", False)
     state = Path(cfg["state"]) if history and not cfg["demo"] else None
     pause_file = state / "provider.paused" if state is not None else None
+    model_manager = ModelManager(cfg["ollama"], state, cfg.get("local_model", LOCAL_MODELS[0]), HTTP) if state else None
     gate = threading.Lock()
     started = time.monotonic()
 
@@ -454,7 +456,7 @@ def handler(cfg, allowed, provider=answer, streaming_provider=stream_openai):
             path = self.path
             if path == cfg["base"] + "status":
                 return self.emit(200, {"demo": cfg["demo"], "history": bool(history), "server_controls": state is not None,
-                                       "cloud_stream": state is not None,
+                                       "cloud_stream": state is not None, "model_library": model_manager is not None,
                                        "local_enabled": local_enabled,
                                        "local_model": cfg.get("local_model", LOCAL_MODELS[0]) if local_enabled else None}, "application/json; charset=utf-8")
             if not path.startswith(cfg["base"]) or path[len(cfg["base"]):] not in ASSETS:
@@ -466,7 +468,8 @@ def handler(cfg, allowed, provider=answer, streaming_provider=stream_openai):
             if not self.authorize():
                 return self.error(403, "access")
             route = self.path.removeprefix(cfg["base"]) if self.path.startswith(cfg["base"]) else ""
-            if route not in ("chat", "chats/list", "chats/read", "chats/rename", "chats/delete", "chats/send", "chats/stream", "server/status", "server/admission"):
+            if route not in ("chat", "chats/list", "chats/read", "chats/rename", "chats/delete", "chats/send", "chats/stream", "server/status", "server/admission",
+                             "models/status", "models/plan", "models/approve"):
                 return self.error(404, "path")
             if self.headers.get_all("Origin") != [cfg["origin"]]:
                 return self.error(403, "origin")
@@ -489,6 +492,18 @@ def handler(cfg, allowed, provider=answer, streaming_provider=stream_openai):
                         raise Failure(400, "request")
                     if route == "chats/stream":
                         return self.emit_stream(request)
+                    if route.startswith("models/"):
+                        if model_manager is None:
+                            raise Failure(404, "path")
+                        if route == "models/status":
+                            if request:
+                                raise Failure(400, "request")
+                            output = model_manager.status()
+                        elif route == "models/plan":
+                            output = model_manager.create_plan(request)
+                        else:
+                            output = model_manager.approve(request)
+                        return self.emit(200, output, "application/json; charset=utf-8")
                     action = server_action if route.startswith("server/") else saved
                     return self.emit(200, action(route, request), "application/json; charset=utf-8")
                 if history:
@@ -501,7 +516,7 @@ def handler(cfg, allowed, provider=answer, streaming_provider=stream_openai):
                 finally:
                     BUSY.release()
                 self.emit(200, {"answer": result}, "application/json; charset=utf-8")
-            except Failure as exc:
+            except (Failure, ModelActionError) as exc:
                 self.error(exc.status, exc.code)
             except HistoryError as exc:
                 self.error(404 if exc.code == "missing" else 409, exc.code)
