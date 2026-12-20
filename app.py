@@ -63,11 +63,15 @@ def config():
         raise ValueError("OSHER_OLLAMA_URL requires a loopback or private IP") from None
     if not any(host in ip_address_range for ip_address_range in PRIVATE_NETS):
         raise ValueError("OSHER_OLLAMA_URL requires a loopback or private IP")
+    local_setting = os.getenv("OSHER_ENABLE_LOCAL", "0")
+    if local_setting not in ("0", "1"):
+        raise ValueError("OSHER_ENABLE_LOCAL must be 0 or 1")
     model = os.getenv("OSHER_LOCAL_MODEL", LOCAL_MODELS[0])
     if model not in LOCAL_MODELS:
         raise ValueError("OSHER_LOCAL_MODEL is not allowlisted")
     return {
         "local_model": model,
+        "local_enabled": local_setting == "1",
         "state": "" if demo else os.getenv("STATE_DIRECTORY", ""),
         "demo": demo, "base": base, "origin": raw_origin,
         "team": os.getenv("OSHER_CF_TEAM", ""),
@@ -193,6 +197,11 @@ class BoundedServer(ThreadingHTTPServer):
 
 def handler(cfg, allowed, provider=answer):
     history = History(cfg["state"]) if cfg.get("state") else None
+    local_enabled = cfg.get("local_enabled", False)
+
+    def require_mode(mode):
+        if mode == "local" and not local_enabled:
+            raise Failure(404, "mode_disabled")
 
     def saved(path, request):
         if not history:
@@ -200,6 +209,7 @@ def handler(cfg, allowed, provider=answer):
         mode = request.get("mode")
         if mode not in ("local", "openai"):
             raise Failure(400, "request")
+        require_mode(mode)
         chat_id = request.get("id")
         if path == "chats/list" and set(request) == {"mode"}:
             return {"chats": history.list(mode)}
@@ -275,7 +285,9 @@ def handler(cfg, allowed, provider=answer):
                 return self.error(403, "access")
             path = self.path
             if path == cfg["base"] + "status":
-                return self.emit(200, {"demo": cfg["demo"], "history": bool(history), "local_model": cfg.get("local_model", LOCAL_MODELS[0])}, "application/json; charset=utf-8")
+                return self.emit(200, {"demo": cfg["demo"], "history": bool(history),
+                                       "local_enabled": local_enabled,
+                                       "local_model": cfg.get("local_model", LOCAL_MODELS[0]) if local_enabled else None}, "application/json; charset=utf-8")
             if not path.startswith(cfg["base"]) or path[len(cfg["base"]):] not in ASSETS:
                 return self.error(404, "path")
             name, kind = ASSETS[path[len(cfg["base"]):]]
@@ -310,6 +322,7 @@ def handler(cfg, allowed, provider=answer):
                 if history:
                     raise Failure(400, "request")
                 mode, messages = parse_prompt(body)
+                require_mode(mode)
                 if not BUSY.acquire(blocking=False):
                     raise Failure(429, "busy")
                 try:

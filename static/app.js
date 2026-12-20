@@ -43,7 +43,7 @@ const switchers = [...document.querySelectorAll("[data-mode]")];
 const newThread = () => ({id: null, title: "", messages: []});
 const threads = {local: newThread(), openai: newThread()};
 const encoder = new TextEncoder();
-let mode = "local", busy = false, session = false, saved = false, list = [], model = "Local model";
+let mode = "openai", localEnabled = false, busy = false, session = false, saved = false, list = [], model = "Local model";
 const notices = {
   access: "Your private session expired. Refresh and sign in again.",
   origin: "This request did not come from the authorized address.",
@@ -56,6 +56,7 @@ const notices = {
   capacity: "This chat or workspace has reached its storage limit. Start a new chat or remove one you no longer need.",
   history: "Saved chats are unavailable. Your request was not retried.",
   missing: "This chat is no longer available.",
+  mode_disabled: "Local AI is disabled. No message was sent.",
   changed: "This chat changed in another tab. Open it again before sending.",
 };
 const current = () => threads[mode];
@@ -99,6 +100,7 @@ function errorText(error) {
 function render() {
   const thread = current();
   chat.replaceChildren();
+  chat.classList.toggle("is-empty", !thread.messages.length);
   if (!thread.messages.length) chat.append(empty);
   for (const msg of thread.messages) {
     const block = document.createElement("article");
@@ -191,7 +193,7 @@ function closePanel() {
 }
 drawer.addEventListener("close", () => byId("saved").setAttribute("aria-expanded", "false"));
 function changeMode(value) {
-  if (!session || busy || mode === value) return;
+  if (!session || busy || mode === value || (value === "local" && !localEnabled)) return;
   mode = value;
   byId("history-mode").textContent = mode === "local" ? "Local chats" : "OpenAI chats";
   promptBox.value = "";
@@ -199,7 +201,7 @@ function changeMode(value) {
   list = [];
   renderSaved();
   switchers.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
-  note.textContent = mode === "local" ? "Local · These messages are not sent to OpenAI."
+  note.textContent = mode === "local" ? "Local · Messages stay on your server."
     : "Cloud · Sending shares your message and a short context from this cloud chat with OpenAI.";
   feedback.textContent = "";
   render();
@@ -308,18 +310,25 @@ updateControls();
 request("status").then((cfg) => {
   if (typeof cfg.demo !== "boolean" || typeof cfg.history !== "boolean") throw Error(notices.access);
   session = true;
-  model = cfg.local_model;
+  localEnabled = cfg.local_enabled === true;
+  model = cfg.local_model ?? "Local model";
   byId("local-model").textContent = model;
+  byId("mode-picker").hidden = !localEnabled;
+  byId("provider-badge").hidden = localEnabled;
+  if (localEnabled) {
+    byId("settings-privacy").textContent = "Switching to OpenAI never transfers local chats.";
+    byId("settings-model").textContent = "Local model: " + model;
+  }
   saved = cfg.history;
   panel.hidden = !saved;
   byId("sidebar-slot").hidden = !saved;
   byId("saved").hidden = !saved;
-  byId("settings-model").textContent = "Local model: " + model;
   byId("privacy").textContent = saved
-    ? "Chats are saved on your private server. Switching modes does not transfer the conversation."
-    : "Chats stay in this tab. Switching modes does not transfer the conversation.";
+    ? "History is saved on your private server. Send only what you want OpenAI to process."
+    : "History is not saved on this server.";
   if (cfg.demo) { byId("status").classList.add("demo"); byId("status").lastChild.textContent = " Preview only"; }
   updateControls();
+  render();
   return work(updateSaved, historyFeedback);
 }).catch((error) => {
   clearSession();

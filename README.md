@@ -1,23 +1,13 @@
 # Osher AI
 
-A self-hosted chat workspace with an English interface, a responsive sidebar, and optional OpenAI mode. Local and OpenAI conversations are kept separate. Production history is stored on the server; only interface preferences are stored in your browser.
+A self-hosted chat workspace with a responsive sidebar, bottom composer, and device-level appearance and keyboard preferences. OpenAI is the sole provider enabled by default. Optional Ollama support is off unless the administrator sets OSHER_ENABLE_LOCAL=1. Local history is not moved to OpenAI.
 
 ## Preview
-Use Python 3.10 or newer.
 
-```sh
-python3 -m pip install -r requirements.txt
-OSHER_DEMO=1 python3 app.py
-# Open http://127.0.0.1:8074/ai/
-```
+Use Python 3.10+. Install requirements.txt with pip, then run OSHER_DEMO=1 python3 app.py and open http://127.0.0.1:8074/ai/. Demo uses canned responses and never calls either provider.
 
-Demo uses canned replies, does not save history, and does not call either provider. Do not run demo mode in production.
-
-## Private deployment
-The example files under `deploy/` are templates, not production configuration. Use a private HTTPS origin protected by Cloudflare Access; configure verified origin, audience, and allowed owner. Keep Ollama on loopback or a private network. Keep secrets and private SQLite state out of Git. Verify origin access controls and the separation between providers before enabling the service.
+## Deployment
+The deploy/ files are examples. Before running in production, configure private HTTPS, Cloudflare Access, credentials stored outside the repo, and private server-side state. Never expose the Ollama service publicly or run demo mode in production.
 
 ## Checks
-```sh
-python3 -m unittest discover -s tests -v
-node --check static/app.js
-```
+Run python3 -m unittest discover -s tests -v and node --check static/app.js.

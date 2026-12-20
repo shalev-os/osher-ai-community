@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import app
 
-CFG = {"demo": False, "base": "/ai/", "origin": "https://example.test",
+CFG = {"demo": False, "local_enabled": True, "base": "/ai/", "origin": "https://example.test",
        "ollama": "http://127.0.0.1:11434", "key": ""}
 
 
@@ -75,6 +75,44 @@ class AppTest(unittest.TestCase):
                 self.assertEqual(seen[-1], ("openai", [{"role":"user", "content": "Cloud only"}]))
                 self.assertEqual(post_history(port, "chats/delete", {"mode": "local", "id": chat_id})[0], 200)
                 self.assertEqual(post_history(port, "chats/read", {"mode": "local", "id": chat_id})[0], 404)
+
+    def test_openai_only_blocks_every_local_route_without_removing_history(self):
+        received = []
+        def fake(cfg, mode, messages):
+            received.append(mode)
+            return "ok"
+        with tempfile.TemporaryDirectory() as directory:
+            cfg = {**CFG, "state": directory}
+            with web(fake, cfg) as port:
+                code, data, _ = call(port, "POST", "/ai/chats/send", json.dumps(
+                    {"mode": "local", "id": None, "message": "keep private"}))
+                self.assertEqual(code, 200)
+                local_id = json.loads(data)["id"]
+            with web(fake, {**cfg, "local_enabled": False}) as port:
+                result = json.loads(call(port, "GET", "/ai/status")[1])
+                self.assertFalse(result["local_enabled"])
+                self.assertIsNone(result["local_model"])
+                cases = {"list": {}, "read": {"id": local_id}, "delete": {"id": local_id},
+                         "rename": {"id": local_id, "title": "changed"},
+                         "send": {"id": local_id, "message": "do not send"}}
+                for verb, args in cases.items():
+                    self.assertEqual(call(port, "POST", "/ai/chats/"+verb,
+                                          json.dumps({"mode": "local", **args}))[0], 404)
+                self.assertEqual(call(port, "POST", "/ai/chats/read", json.dumps(
+                    {"mode": "openai", "id": local_id}))[0], 404)
+                self.assertEqual(call(port, "POST", "/ai/chats/send", json.dumps(
+                    {"mode": "openai", "id": None, "message": "openai-only test"}))[0], 200)
+            with web(fake, cfg) as port:
+                code, data, _ = call(port, "POST", "/ai/chats/read", json.dumps(
+                    {"mode": "local", "id": local_id}))
+                self.assertEqual(code, 200)
+                self.assertEqual(json.loads(data)["messages"][0]["content"], "keep private")
+            self.assertEqual(received, ["local", "openai"])
+
+    def test_openai_only_blocks_local_stateless_route(self):
+        with web(lambda *_: self.fail("disabled provider called"), {**CFG, "local_enabled": False}) as port:
+            self.assertEqual(call(port, "POST", "/ai/chat", json.dumps(
+                {"mode": "local", "messages": [{"role": "user", "content": "do not send"}]}))[0], 404)
 
     def test_history_requires_private_directory(self):
         with tempfile.TemporaryDirectory() as directory:

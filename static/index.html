@@ -11,7 +11,7 @@
 <body>
   <header class="masthead">
     <div class="wrap bar">
-      <div class="wordmark" dir="ltr"><strong>SO<span>.</span></strong><span>OSHER.CC</span></div>
+      <div class="wordmark" dir="ltr"><strong>SO<span>.</span></strong><span>OSHER AI</span></div>
       <div class="tools"><span id="status" class="status"><i></i> Private chat</span><button type="button" id="settings" class="icon" aria-haspopup="dialog">Settings</button></div>
     </div>
   </header>
@@ -22,28 +22,24 @@
         <button id="new-saved" type="button">＋ New chat</button>
         <label for="search">Search chat titles</label>
         <input id="search" type="search" autocomplete="off" placeholder="Search…">
-        <h2 id="history-mode">Local chats</h2>
+        <h2 id="history-mode">OpenAI chats</h2>
         <p id="history-feedback" class="feedback" role="status"></p>
         <ul id="saved-list"></ul>
       </aside>
     </div>
     <dialog id="history-drawer" aria-label="Saved chats"></dialog>
     <main class="wrap content">
-    <section class="intro">
-      <div class="eyebrow" dir="ltr">OSHER AI / WORKSPACE</div>
-      <h1>A place to think.</h1>
-      <p>Local by default. OpenAI only receives messages you choose to send in cloud mode.</p>
-    </section>
     <section class="workspace" aria-label="Chat">
       <div class="toolbar">
         <button type="button" id="saved" aria-controls="history-drawer" aria-expanded="false" aria-haspopup="dialog" hidden>☰ <span>Chats</span></button>
-        <div role="group" aria-label="Choose model" class="modes">
-          <button type="button" data-mode="local" aria-pressed="true"><span>On your server</span><small id="local-model">Local model</small></button>
-          <button type="button" data-mode="openai" aria-pressed="false"><span>OpenAI</span><small>Cloud · usage-based</small></button>
+        <span id="provider-badge" class="provider-badge">OpenAI</span>
+        <div id="mode-picker" role="group" aria-label="Choose model" class="modes" hidden>
+          <button type="button" data-mode="local" aria-pressed="false"><span>On your server</span><small id="local-model">Local model</small></button>
+          <button type="button" data-mode="openai" aria-pressed="true"><span>OpenAI</span><small>Cloud · usage-based</small></button>
         </div>
         <button type="button" id="reset" class="quiet">New chat</button>
       </div>
-      <p id="mode-note" class="mode-note">Local · These messages are not sent to OpenAI.</p>
+      <p id="mode-note" class="mode-note" aria-live="polite">OpenAI · Sending shares your message and recent chat context with OpenAI.</p>
       <div id="chat-actions" class="chat-actions" hidden>
         <strong id="chat-title" dir="auto"></strong>
         <div><button id="rename" type="button">Rename</button>
@@ -58,7 +54,10 @@
       </form>
       <div id="chat" aria-live="polite" aria-relevant="additions text">
         <div id="empty">
-          <p>What are you working on?</p>
+          <div class="welcome-mark" aria-hidden="true">✦</div>
+          <p class="eyebrow">OSHER AI</p>
+          <h1>How can I help?</h1>
+          <p class="welcome-text">Start with an idea, a question, or a task.</p>
           <div class="examples" aria-label="Prompt starters">
             <button type="button" data-prompt="Help me diagnose an issue. Here are the symptoms: ">Diagnose an issue <span>↖</span></button>
             <button type="button" data-prompt="Rewrite the following in plain, concise English: ">Polish my writing <span>↖</span></button>
@@ -70,10 +69,10 @@
         </div>
       </div>
       <form id="composer">
-        <label for="prompt">Your message</label>
-        <div class="entry"><textarea id="prompt" rows="3" maxlength="3500" placeholder="Write a message…" required dir="auto"></textarea><button id="send" type="submit">Send <span aria-hidden="true">↑</span></button></div>
+        <label for="prompt" class="sr-only">Your message</label>
+        <div class="entry"><textarea id="prompt" rows="2" maxlength="3500" placeholder="Message Osher AI…" required dir="auto"></textarea><button id="send" type="submit" aria-label="Send"><span aria-hidden="true">↑</span></button></div>
         <p id="feedback" class="feedback" role="status"></p>
-        <p class="privacy" id="privacy">Switching modes does not transfer the conversation.</p>
+        <p class="privacy" id="privacy">Send only what you’re comfortable sharing with OpenAI.</p>
       </form>
     </section>
     </main>
@@ -86,8 +85,8 @@
     <p class="settings-hint">When on, use Shift + Enter for a new line. On mobile, use the Send button.</p>
     <hr>
     <h3>Privacy &amp; models</h3>
-    <p>Local is always the starting mode. Switching to OpenAI never transfers local chats.</p>
-    <p id="settings-model">Local model: checking…</p>
+    <p id="settings-privacy">OpenAI receives what you send and recent context from this chat.</p>
+    <p id="settings-model">Local AI is off.</p>
     <p>Appearance and keyboard preferences are saved on this device only.</p>
   </dialog>
 </body>
