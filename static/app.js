@@ -200,7 +200,7 @@ function render() {
     const block = document.createElement("article");
     block.className = msg.role === "user" ? "msg mine" : "msg";
     const name = document.createElement("strong");
-    name.textContent = msg.role === "user" ? "You" : mode === "local" ? "Local assistant" : "OpenAI · Cloud";
+    name.textContent = msg.role === "user" ? "You" : mode === "local" ? "Local assistant" : "Osher AI · Cloud";
     const text = document.createElement("p");
     text.dir = "auto";
     text.textContent = msg.content;
@@ -294,16 +294,76 @@ function renderSaved() {
       renderSaved();
       if (drawer.open) closePanel();
     }, historyFeedback));
-    li.append(button);
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "glyph-button saved-more";
+    more.setAttribute("aria-label", "Actions for " + item.title);
+    more.setAttribute("aria-expanded", "false");
+    more.disabled = busy;
+    more.append(glyph("more"));
+    const actions = document.createElement("div");
+    actions.className = "saved-actions";
+    actions.hidden = true;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "saved-delete";
+    remove.disabled = busy;
+    remove.append(glyph("delete"), document.createTextNode("Delete chat"));
+    actions.append(remove);
+    function hideActions() {
+      actions.hidden = true;
+      more.setAttribute("aria-expanded", "false");
+    }
+    more.addEventListener("click", () => {
+      const open = actions.hidden;
+      closeSavedActions();
+      if (open) {
+        actions.hidden = false;
+        more.setAttribute("aria-expanded", "true");
+        remove.focus();
+      }
+    });
+    actions.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      hideActions();
+      more.focus();
+    });
+    remove.addEventListener("click", () => {
+      if (!confirm("Delete this saved chat? This cannot be undone.")) return;
+      work(async () => {
+        await request("chats/delete", {mode, id:item.id});
+        if (current().id === item.id) {
+          threads[mode] = newThread();
+          render();
+        }
+        await updateSaved();
+        historyFeedback.textContent = "Chat deleted.";
+        byId("new-saved").focus();
+      }, historyFeedback);
+    });
+    li.className = "saved-row";
+    li.append(button,more,actions);
     savedList.append(li);
   }
 }
+function closeSavedActions() {
+  savedList.querySelectorAll(".saved-actions:not([hidden])").forEach((panel) => {
+    panel.hidden = true;
+    panel.previousElementSibling.setAttribute("aria-expanded", "false");
+  });
+}
+document.addEventListener("click", (event) => {
+  if (!event.target.closest(".saved-more, .saved-actions")) closeSavedActions();
+});
 async function updateSaved() {
   if (!saved) return;
   list = (await request("chats/list", {mode})).chats;
   renderSaved();
 }
 function closePanel() {
+  closeSavedActions();
   if (drawer.open) drawer.close();
   byId("saved").setAttribute("aria-expanded", "false");
 }

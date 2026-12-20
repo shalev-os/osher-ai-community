@@ -343,3 +343,15 @@ html,body,.workspace{background-color:var(--header-solid)}
   .app-clock{margin-inline-end:.2rem}
   .bar .tools .status{display:none}
 }
+
+/* Saved-chat actions stay accessible on touch, without opening the chat. */
+.saved-row{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:3px}
+.saved-row .saved-chat{min-width:0}
+.saved-row .saved-more .glyph{width:17px;height:17px}
+.saved-actions{grid-column:1/-1;justify-self:end;min-width:125px;text-align:right;margin:0 2px 4px}
+.saved-delete{display:inline-flex;align-items:center;gap:6px;font-size:.84rem}
+.saved-delete .glyph{width:16px;height:16px}
+.saved-delete:hover,.saved-delete:focus-visible{color:var(--fg);border-color:var(--brand)}
+@media(hover:hover){.saved-more:not(:focus-visible):not([aria-expanded=true]){opacity:.55}.saved-row:hover .saved-more{opacity:1}}
+.wordmark>span{font-family:inherit;font-size:.76rem;letter-spacing:.01em}
+@media(max-width:380px){.wordmark>span{font-size:.68rem}}

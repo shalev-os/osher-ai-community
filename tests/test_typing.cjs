@@ -30,7 +30,7 @@ async function test(fail) {
   };
   runInNewContext(readFileSync("static/app.js","utf8"),{
     TextEncoder, document:{getElementById:el,querySelector:el,querySelectorAll:()=>[],
-      documentElement:el("documentElement"),createElement:()=>new Element(),createElementNS:()=>new Element()},
+      documentElement:el("documentElement"),addEventListener(){},createElement:()=>new Element(),createElementNS:()=>new Element()},
     window:{addEventListener(){}},navigator:{},matchMedia:()=>({matches:false,addEventListener(){}}),
     localStorage:{getItem:()=>null},fetch,setTimeout,setInterval:()=>0
   });
