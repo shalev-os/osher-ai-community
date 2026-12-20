@@ -32,14 +32,26 @@ async function test(fail) {
     TextEncoder, document:{getElementById:el,querySelector:el,querySelectorAll:()=>[],
       documentElement:el("documentElement"),createElement:()=>new Element(),createElementNS:()=>new Element()},
     window:{addEventListener(){}},navigator:{},matchMedia:()=>({matches:false,addEventListener(){}}),
-    localStorage:{getItem:()=>null},fetch,setTimeout
+    localStorage:{getItem:()=>null},fetch,setTimeout,setInterval:()=>0
   });
   await new Promise(resolve => setImmediate(resolve));
+  assert.match(el("app-clock").textContent,/\p{Nd}/u);
+  assert.equal(el("app-clock").hidden,false);
+  el("clock-show").checked = false;
+  el("clock-show").listeners.change();
+  assert.equal(el("app-clock").hidden,true);
+  el("glass").value = "solid";
+  el("glass").listeners.change();
+  assert.equal(el("documentElement").dataset.glass,"solid");
+  el("reset-preferences").listeners.click();
+  assert.equal(el("documentElement").dataset.glass,"clear");
+  assert.equal(el("app-clock").hidden,false);
   el("prompt").value = "שלום, זו בדיקה";
   const submit = () => el("composer").listeners.submit({preventDefault(){}});
   submit();
   submit();
   assert.equal(sends,1);
+  assert.equal(el("prompt").value, "");
   const typing = el("chat").children.find(node => node.className === "typing-indicator");
   assert.equal(typing.attrs.role,"status");
   assert.equal(typing.children.filter(node => node.className === "typing-dot").length,3);

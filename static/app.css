@@ -280,3 +280,66 @@ button.glyph-button:hover,button.glyph-button:focus-visible{background:var(--til
   .bar .tools{gap:0}
   .chat-actions .glyph-button{min-width:44px}
 }
+
+/* Safari's status area and web header start with the same paper color. */
+:root{--glass-surface:rgb(252 251 247 / .42);--glass-soft:rgb(252 251 247 / .78);
+  --notch-fade:rgb(245 243 237 / .48);--header-solid:#f5f3ed}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --glass-surface:rgb(28 38 56 / .43);--glass-soft:rgb(28 38 56 / .8);
+  --notch-fade:rgb(17 24 39 / .45);--header-solid:#111827;
+}}
+:root[data-theme=dark]{
+  --glass-surface:rgb(28 38 56 / .43);--glass-soft:rgb(28 38 56 / .8);
+  --notch-fade:rgb(17 24 39 / .45);--header-solid:#111827;
+}
+html,body,.workspace{background-color:var(--header-solid)}
+.masthead::after{display:none}
+.masthead,.bar{box-shadow:none}
+.masthead{padding-top:env(safe-area-inset-top,0px);border:0;background:var(--header-solid)}
+.wordmark>span{display:block;white-space:nowrap}
+.app-clock{color:var(--soft);font:650 .77rem/1 ui-monospace,monospace;font-variant-numeric:tabular-nums;white-space:nowrap;margin-inline-end:.4rem}
+@supports ((-webkit-backdrop-filter:blur(16px)) or (backdrop-filter:blur(16px))){
+  :root:not([data-glass=solid]) .masthead{
+    background:linear-gradient(180deg,var(--header-solid) 0,var(--header-solid) env(safe-area-inset-top,0px),var(--notch-fade) 100%);
+    -webkit-backdrop-filter:saturate(155%) blur(24px);backdrop-filter:saturate(155%) blur(24px);
+  }
+  :root:not([data-glass=solid]) :is(.entry,#settings-dialog,#history-drawer .history){
+    background:var(--glass-surface);-webkit-backdrop-filter:saturate(145%) blur(22px);backdrop-filter:saturate(145%) blur(22px);
+  }
+  :root[data-glass=soft]{--glass-surface:var(--glass-soft);--notch-fade:var(--header-glass)}
+}
+:root[data-glass=solid] :is(.masthead,.entry,#settings-dialog,#history-drawer .history){
+  -webkit-backdrop-filter:none;backdrop-filter:none
+}
+@media(prefers-reduced-transparency:reduce){
+  :root:not([data-glass=solid]) .masthead{background:var(--header-solid);-webkit-backdrop-filter:none;backdrop-filter:none}
+  :root:not([data-glass=solid]) :is(.entry,#settings-dialog,#history-drawer .history){
+    background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none
+  }
+}
+#history-drawer{background:transparent}
+#history-drawer .history{background:var(--rail)}
+#settings-dialog{padding:0;width:min(470px,calc(100% - 24px));max-height:min(720px,calc(100dvh - 32px));overflow:hidden}
+#settings-dialog[open]{display:flex;flex-direction:column}
+.settings-head{flex:none;margin:0;padding:12px 16px;border-bottom:1px solid var(--line)}
+.settings-scroll{overflow:auto;min-height:0;overscroll-behavior:contain;padding:0 16px}
+.settings-group{padding:13px 0;border-bottom:1px solid var(--line)}
+.settings-group:last-child{border-bottom:0}
+#settings-dialog .settings-group h3{font-size:.79rem;text-transform:uppercase;letter-spacing:.09em;color:var(--soft);margin-bottom:5px}
+#settings-dialog .setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px;font-size:.93rem;font-weight:600}
+#settings-dialog .setting-row select{margin:3px 0;width:fit-content;max-width:52%;min-width:105px;font-size:1rem}
+#settings-dialog .setting-row input[type=checkbox]{width:19px;height:19px;margin-inline-end:9px}
+.settings-footer{flex:none;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 16px;border-top:1px solid var(--line);color:var(--soft);font-size:.76rem}
+.settings-footer button{font-size:.8rem}
+:root[data-chat-text=large] #chat{font-size:18px}
+:root[data-chat-text=xlarge] #chat{font-size:21px}
+:root[data-chat-spacing=compact] #chat{gap:8px}
+:root[data-chat-spacing=compact] .msg{padding-block:7px}
+:root[data-starters=false] .examples{display:none}
+:root[data-quiet-motion=true] .typing-dot{animation:none;opacity:.85}
+@media(max-width:380px){
+  .wordmark{gap:6px}
+  .wordmark>span{font-size:.6rem}
+  .app-clock{margin-inline-end:.2rem}
+  .bar .tools .status{display:none}
+}

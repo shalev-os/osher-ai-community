@@ -16,10 +16,13 @@ const panel = byId("history-panel"), search = byId("search"), savedList = byId("
 const historyFeedback = byId("history-feedback"), drawer = byId("history-drawer");
 const mobile = matchMedia("(max-width: 760px)"), desktopInput = matchMedia("(pointer: fine)");
 const settings = byId("settings-dialog"), appearance = byId("appearance"), enterSend = byId("enter-send");
+const volatilePreferences = new Map();
 function getPreference(key) {
+  if (volatilePreferences.has(key)) return volatilePreferences.get(key);
   try { return localStorage.getItem("osher-ui-" + key); } catch { return null; }
 }
 function setPreference(key, value) {
+  volatilePreferences.set(key, value);
   try { localStorage.setItem("osher-ui-" + key, value); } catch { /* storage may be blocked */ }
 }
 const systemTheme = matchMedia("(prefers-color-scheme: dark)");
@@ -43,14 +46,68 @@ function fitViewport() {
 window.visualViewport?.addEventListener("resize", fitViewport);
 mobile.addEventListener("change", fitViewport);
 fitViewport();
-appearance.value = ["light", "dark"].includes(getPreference("appearance")) ? getPreference("appearance") : "system";
-enterSend.checked = getPreference("enter-to-send") === "true";
-applyAppearance();
+const uiChoices = [
+  {id:"glass", attr:"glass", values:["clear","soft","solid"]},
+  {id:"text-size", attr:"chatText", values:["default","large","xlarge"]},
+  {id:"spacing", attr:"chatSpacing", values:["comfortable","compact"]},
+];
+const uiToggles = [
+  {id:"clock-show", attr:"clock", initial:true},
+  {id:"motion", attr:"quietMotion", initial:false},
+  {id:"starters-show", attr:"starters", initial:true},
+  {id:"enter-send", attr:"enterSend", initial:false, key:"enter-to-send"},
+];
+const clockFormat = new Intl.DateTimeFormat(undefined, {hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+function updateClock() {
+  const clock = byId("app-clock");
+  const now = new Date();
+  clock.textContent = clockFormat.format(now);
+  clock.dateTime = now.toISOString();
+}
+function updatePreferences(reset = false) {
+  const theme = reset ? "" : getPreference("appearance");
+  appearance.value = ["light", "dark"].includes(theme) ? theme : "system";
+  if (reset) setPreference("appearance", "system");
+  applyAppearance();
+  uiChoices.forEach(({id, attr, values}) => {
+    const saved = reset ? "" : getPreference(id);
+    const value = values.includes(saved) ? saved : values[0];
+    byId(id).value = value;
+    document.documentElement.dataset[attr] = value;
+    if (reset) setPreference(id, value);
+  });
+  uiToggles.forEach(({id, attr, initial, key = id}) => {
+    const saved = reset ? null : getPreference(key);
+    const on = saved === null ? initial : saved === "true";
+    byId(id).checked = on;
+    document.documentElement.dataset[attr] = String(on);
+    if (reset) setPreference(key, String(on));
+  });
+  byId("app-clock").hidden = !byId("clock-show").checked;
+}
+updatePreferences();
+updateClock();
+setInterval(updateClock, 10000);
 appearance.addEventListener("change", () => {
   applyAppearance();
   setPreference("appearance", appearance.value);
 });
-enterSend.addEventListener("change", () => setPreference("enter-to-send", String(enterSend.checked)));
+for (const {id} of uiChoices) {
+  byId(id).addEventListener("change", () => {
+    setPreference(id, byId(id).value);
+    updatePreferences();
+  });
+}
+for (const {id, key = id} of uiToggles) {
+  byId(id).addEventListener("change", () => {
+    setPreference(key, String(byId(id).checked));
+    updatePreferences();
+  });
+}
+byId("reset-preferences").addEventListener("click", () => {
+  updatePreferences(true);
+  byId("settings-feedback").textContent = "Display preferences reset.";
+});
 byId("settings").addEventListener("click", () => settings.showModal());
 promptBox.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey &&
@@ -347,6 +404,7 @@ byId("composer").addEventListener("submit", (event) => {
   work(async () => {
     feedback.textContent = "";
     pendingMessage = content;
+    promptBox.value = "";
     render();
     try {
       const thread = current();
@@ -362,7 +420,9 @@ byId("composer").addEventListener("submit", (event) => {
         result = await request("chat", {mode, messages});
       }
       thread.messages.push({role:"user",content},{role:"assistant",content:result.answer});
-      promptBox.value = "";
+    } catch (error) {
+      if (session) promptBox.value = content;
+      throw error;
     } finally {
       if (pendingMessage !== null) {
         pendingMessage = null;
@@ -381,7 +441,6 @@ request("status").then((cfg) => {
   byId("local-model").textContent = model;
   byId("mode-picker").hidden = !localEnabled;
   byId("model-toolbar").hidden = !localEnabled;
-  byId("provider-badge").hidden = localEnabled;
   if (localEnabled) {
     byId("settings-privacy").textContent = "Switching to OpenAI never transfers local chats.";
     byId("settings-model").textContent = "Local model: " + model;

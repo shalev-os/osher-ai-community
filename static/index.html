@@ -13,8 +13,8 @@
   <svg class="icon-library" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg"><symbol id="glyph-compose" viewBox="0 0 24 24"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6"/><path d="m11 13 1-4 6-6a2 2 0 0 1 3 3l-6 6-4 1Z"/></symbol><symbol id="glyph-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="var(--header-control)"/><circle cx="15" cy="17" r="2.5" fill="var(--header-control)"/></symbol><symbol id="glyph-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol><symbol id="glyph-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="glyph-download" viewBox="0 0 24 24"><path d="M12 3v11m-4-4 4 4 4-4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol><symbol id="glyph-delete" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></symbol><symbol id="glyph-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/></symbol><symbol id="glyph-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol><symbol id="glyph-arrow" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></symbol><symbol id="glyph-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></symbol></svg>
   <header class="masthead">
     <div class="wrap bar">
-      <div class="bar-start"><div id="mobile-menu-slot"></div><div class="wordmark" dir="ltr"><strong>SO<span>.</span></strong><span>OSHER AI</span></div><span id="provider-badge" class="provider-badge">OpenAI</span></div>
-      <div class="tools"><span id="status" class="status"><i></i> Private chat</span><button id="reset" class="glyph-button" type="button" aria-label="New chat" title="New chat"><svg class="glyph" aria-hidden="true"><use href="#glyph-compose"></use></svg></button><button id="settings" class="glyph-button" type="button" aria-haspopup="dialog" aria-label="Settings" title="Settings"><svg class="glyph" aria-hidden="true"><use href="#glyph-settings"></use></svg></button></div>
+      <div class="bar-start"><div id="mobile-menu-slot"></div><div class="wordmark" dir="ltr"><strong>SO<span>.</span></strong><span>OSHER AI</span></div></div>
+      <div class="tools"><time id="app-clock" class="app-clock" aria-label="Local time"></time><span id="status" class="status"><i></i> Private chat</span><button id="reset" class="glyph-button" type="button" aria-label="New chat" title="New chat"><svg class="glyph" aria-hidden="true"><use href="#glyph-compose"></use></svg></button><button id="settings" class="glyph-button" type="button" aria-haspopup="dialog" aria-label="Settings" title="Settings"><svg class="glyph" aria-hidden="true"><use href="#glyph-settings"></use></svg></button></div>
     </div>
   </header>
   <div class="shell">
@@ -75,15 +75,40 @@
   </div>
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <div class="settings-head"><h2 id="settings-title">Settings</h2><form method="dialog"><button type="submit" class="glyph-button" aria-label="Close settings" title="Close settings"><svg class="glyph" aria-hidden="true"><use href="#glyph-close"></use></svg></button></form></div>
-    <label for="appearance">Appearance</label>
-    <select id="appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
-    <label class="setting-toggle"><input id="enter-send" type="checkbox"> Enter to send on desktop</label>
-    <p class="settings-hint">When on, use Shift + Enter for a new line. On mobile, use the Send button.</p>
-    <hr>
-    <h3>Privacy &amp; models</h3>
-    <p id="settings-privacy">OpenAI receives what you send and recent context from this chat.</p>
-    <p id="settings-model">Local AI is off.</p>
-    <p>Appearance and keyboard preferences are saved on this device only.</p>
+    <div class="settings-scroll">
+      <section class="settings-group" aria-labelledby="appearance-title">
+        <h3 id="appearance-title">Appearance</h3>
+        <label class="setting-row" for="appearance">Theme
+          <select id="appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+        </label>
+        <label class="setting-row" for="glass">Transparency
+          <select id="glass"><option value="clear">High</option><option value="soft">Subtle</option><option value="solid">Off</option></select>
+        </label>
+        <label class="setting-row" for="text-size">Chat text
+          <select id="text-size"><option value="default">Standard</option><option value="large">Large</option><option value="xlarge">Extra large</option></select>
+        </label>
+        <label class="setting-row" for="spacing">Spacing
+          <select id="spacing"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select>
+        </label>
+        <label class="setting-row" for="clock-show">Show clock <input id="clock-show" type="checkbox" checked></label>
+        <label class="setting-row" for="motion">Reduce animations <input id="motion" type="checkbox"></label>
+      </section>
+      <section class="settings-group" aria-labelledby="chat-preferences-title">
+        <h3 id="chat-preferences-title">Chat</h3>
+        <label class="setting-row" for="starters-show">Show prompt suggestions <input id="starters-show" type="checkbox" checked></label>
+        <label class="setting-row" for="enter-send">Enter to send on desktop <input id="enter-send" type="checkbox"></label>
+      </section>
+      <section class="settings-group" aria-labelledby="privacy-title">
+        <h3 id="privacy-title">Privacy</h3>
+        <p id="settings-privacy">OpenAI receives what you send and recent context from this chat.</p>
+        <p id="settings-model">Local AI is off.</p>
+      </section>
+    </div>
+    <footer class="settings-footer">
+      <span>Saved on this device.</span>
+      <button type="button" id="reset-preferences">Reset preferences</button>
+      <span id="settings-feedback" class="sr-only" role="status"></span>
+    </footer>
   </dialog>
 </body>
 </html>
