@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Osher AI · Private chat</title>
+  <link rel="stylesheet" href="./app.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap bar">
+      <div class="wordmark" dir="ltr"><strong>SO<span>.</span></strong><span>OSHER.CC</span></div>
+      <div class="tools"><span id="status" class="status"><i></i> Private chat</span><button type="button" id="settings" class="icon" aria-haspopup="dialog">Settings</button></div>
+    </div>
+  </header>
+  <div class="shell">
+    <div id="sidebar-slot">
+      <aside id="history-panel" class="history" aria-label="Saved chats" hidden>
+        <div class="history-head"><strong>Your chats</strong><button id="close-history" type="button" class="close-history" aria-label="Close saved chats">×</button></div>
+        <button id="new-saved" type="button">＋ New chat</button>
+        <label for="search">Search chat titles</label>
+        <input id="search" type="search" autocomplete="off" placeholder="Search…">
+        <h2 id="history-mode">Local chats</h2>
+        <p id="history-feedback" class="feedback" role="status"></p>
+        <ul id="saved-list"></ul>
+      </aside>
+    </div>
+    <dialog id="history-drawer" aria-label="Saved chats"></dialog>
+    <main class="wrap content">
+    <section class="intro">
+      <div class="eyebrow" dir="ltr">OSHER AI / WORKSPACE</div>
+      <h1>A place to think.</h1>
+      <p>Local by default. OpenAI only receives messages you choose to send in cloud mode.</p>
+    </section>
+    <section class="workspace" aria-label="Chat">
+      <div class="toolbar">
+        <button type="button" id="saved" aria-controls="history-drawer" aria-expanded="false" aria-haspopup="dialog" hidden>☰ <span>Chats</span></button>
+        <div role="group" aria-label="Choose model" class="modes">
+          <button type="button" data-mode="local" aria-pressed="true"><span>On your server</span><small id="local-model">Local model</small></button>
+          <button type="button" data-mode="openai" aria-pressed="false"><span>OpenAI</span><small>Cloud · usage-based</small></button>
+        </div>
+        <button type="button" id="reset" class="quiet">New chat</button>
+      </div>
+      <p id="mode-note" class="mode-note">Local · These messages are not sent to OpenAI.</p>
+      <div id="chat-actions" class="chat-actions" hidden>
+        <strong id="chat-title" dir="auto"></strong>
+        <div><button id="rename" type="button">Rename</button>
+          <button id="export" type="button">Export</button>
+          <button id="delete" type="button">Delete</button></div>
+      </div>
+      <form id="rename-form" class="rename-form" hidden>
+        <label for="rename-title">Chat title</label>
+        <input id="rename-title" maxlength="80" required dir="auto">
+        <button type="submit">Save name</button>
+        <button id="cancel-rename" type="button">Cancel</button>
+      </form>
+      <div id="chat" aria-live="polite" aria-relevant="additions text">
+        <div id="empty">
+          <p>What are you working on?</p>
+          <div class="examples" aria-label="Prompt starters">
+            <button type="button" data-prompt="Help me diagnose an issue. Here are the symptoms: ">Diagnose an issue <span>↖</span></button>
+            <button type="button" data-prompt="Rewrite the following in plain, concise English: ">Polish my writing <span>↖</span></button>
+            <button type="button" data-prompt="Summarize the following and suggest three next steps: ">Summarize and plan <span>↖</span></button>
+            <button type="button" data-prompt="ענה בעברית טבעית. הסבר בפשטות את הנושא הבא: ">Explain in Hebrew <span>↖</span></button>
+            <button type="button" data-prompt="Turn the following notes into a checklist with priorities: ">Make a checklist <span>↖</span></button>
+            <button type="button" data-prompt="Compare these options. Give me the main trade-offs and a recommendation: ">Compare options <span>↖</span></button>
+          </div>
+        </div>
+      </div>
+      <form id="composer">
+        <label for="prompt">Your message</label>
+        <div class="entry"><textarea id="prompt" rows="3" maxlength="3500" placeholder="Write a message…" required dir="auto"></textarea><button id="send" type="submit">Send <span aria-hidden="true">↑</span></button></div>
+        <p id="feedback" class="feedback" role="status"></p>
+        <p class="privacy" id="privacy">Switching modes does not transfer the conversation.</p>
+      </form>
+    </section>
+    </main>
+  </div>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div class="settings-head"><h2 id="settings-title">Settings</h2><form method="dialog"><button type="submit" aria-label="Close settings">×</button></form></div>
+    <label for="appearance">Appearance</label>
+    <select id="appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+    <label class="setting-toggle"><input id="enter-send" type="checkbox"> Enter to send on desktop</label>
+    <p class="settings-hint">When on, use Shift + Enter for a new line. On mobile, use the Send button.</p>
+    <hr>
+    <h3>Privacy &amp; models</h3>
+    <p>Local is always the starting mode. Switching to OpenAI never transfers local chats.</p>
+    <p id="settings-model">Local model: checking…</p>
+    <p>Appearance and keyboard preferences are saved on this device only.</p>
+  </dialog>
+</body>
+</html>

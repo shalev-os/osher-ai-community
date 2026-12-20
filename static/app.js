@@ -1,0 +1,329 @@
+"use strict";
+const byId = (id) => document.getElementById(id);
+const chat = byId("chat"), empty = byId("empty"), promptBox = byId("prompt");
+const send = byId("send"), feedback = byId("feedback"), note = byId("mode-note");
+const panel = byId("history-panel"), search = byId("search"), savedList = byId("saved-list");
+const historyFeedback = byId("history-feedback"), drawer = byId("history-drawer");
+const mobile = matchMedia("(max-width: 760px)"), desktopInput = matchMedia("(pointer: fine)");
+const settings = byId("settings-dialog"), appearance = byId("appearance"), enterSend = byId("enter-send");
+function getPreference(key) {
+  try { return localStorage.getItem("osher-ui-" + key); } catch { return null; }
+}
+function setPreference(key, value) {
+  try { localStorage.setItem("osher-ui-" + key, value); } catch { /* storage may be blocked */ }
+}
+function applyAppearance() {
+  if (appearance.value === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = appearance.value;
+}
+appearance.value = ["light", "dark"].includes(getPreference("appearance")) ? getPreference("appearance") : "system";
+enterSend.checked = getPreference("enter-to-send") === "true";
+applyAppearance();
+appearance.addEventListener("change", () => {
+  applyAppearance();
+  setPreference("appearance", appearance.value);
+});
+enterSend.addEventListener("change", () => setPreference("enter-to-send", String(enterSend.checked)));
+byId("settings").addEventListener("click", () => settings.showModal());
+promptBox.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey &&
+      !event.altKey && !event.isComposing && event.keyCode !== 229 && enterSend.checked && desktopInput.matches) {
+    event.preventDefault();
+    byId("composer").requestSubmit();
+  }
+});
+function placeHistory() {
+  if (drawer.open) drawer.close();
+  if (mobile.matches) drawer.append(panel);
+  else byId("sidebar-slot").append(panel);
+}
+mobile.addEventListener("change", placeHistory);
+placeHistory();
+const switchers = [...document.querySelectorAll("[data-mode]")];
+const newThread = () => ({id: null, title: "", messages: []});
+const threads = {local: newThread(), openai: newThread()};
+const encoder = new TextEncoder();
+let mode = "local", busy = false, session = false, saved = false, list = [], model = "Local model";
+const notices = {
+  access: "Your private session expired. Refresh and sign in again.",
+  origin: "This request did not come from the authorized address.",
+  busy: "A request is already running. Try again when it finishes.",
+  limit: "The provider reached a request or spending limit.",
+  key: "OpenAI is not configured right now.",
+  provider: "The model could not answer. No other model was contacted.",
+  size: "This message is too long. Try a shorter version.",
+  request: "Invalid request. Please try again.",
+  capacity: "This chat or workspace has reached its storage limit. Start a new chat or remove one you no longer need.",
+  history: "Saved chats are unavailable. Your request was not retried.",
+  missing: "This chat is no longer available.",
+  changed: "This chat changed in another tab. Open it again before sending.",
+};
+const current = () => threads[mode];
+function clearSession() {
+  session = false;
+  saved = false;
+  threads.local = newThread();
+  threads.openai = newThread();
+  list = [];
+  search.value = "";
+  savedList.replaceChildren();
+  closePanel();
+  panel.hidden = true;
+  byId("sidebar-slot").hidden = true;
+  byId("saved").hidden = true;
+  byId("saved").setAttribute("aria-expanded", "false");
+  byId("rename-title").value = "";
+  promptBox.value = "";
+  byId("status").lastChild.textContent = " Sign-in required";
+  render();
+  updateControls();
+}
+async function request(path, payload) {
+  const options = {credentials: "same-origin", cache: "no-store", redirect: "manual"};
+  if (payload !== undefined) Object.assign(options, {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
+  });
+  const res = await fetch("./" + path, options);
+  if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) {
+    clearSession();
+    throw Error(notices.access);
+  }
+  const result = await res.json();
+  if (!res.ok) throw Error(notices[result.error] || notices.provider);
+  return result;
+}
+function errorText(error) {
+  return Object.values(notices).includes(error.message)
+    ? error.message : "No response. Nothing was retried or sent to another model.";
+}
+function render() {
+  const thread = current();
+  chat.replaceChildren();
+  if (!thread.messages.length) chat.append(empty);
+  for (const msg of thread.messages) {
+    const block = document.createElement("article");
+    block.className = msg.role === "user" ? "msg mine" : "msg";
+    const name = document.createElement("strong");
+    name.textContent = msg.role === "user" ? "You" : mode === "local" ? "Local assistant" : "OpenAI · Cloud";
+    const text = document.createElement("p");
+    text.dir = "auto";
+    text.textContent = msg.content;
+    block.append(name, text);
+    if (msg.role === "assistant" && navigator.clipboard) {
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "copy";
+      copy.textContent = "Copy";
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(msg.content);
+          copy.textContent = "Copied";
+        } catch { copy.textContent = "Copy unavailable"; }
+      });
+      block.append(copy);
+    }
+    chat.append(block);
+  }
+  byId("chat-actions").hidden = !(session && saved && thread.id);
+  byId("chat-title").textContent = thread.title;
+  byId("rename-form").hidden = true;
+  byId("rename-title").value = "";
+  chat.scrollTop = chat.scrollHeight;
+}
+function updateControls() {
+  const blocked = !session || busy;
+  for (const button of [...switchers, byId("reset"), byId("new-saved"),
+    byId("rename"), byId("delete"), byId("export"), send, ...savedList.querySelectorAll("button")]) {
+    button.disabled = blocked;
+  }
+  promptBox.readOnly = blocked;
+}
+async function work(action, target = feedback) {
+  if (!session || busy) return;
+  busy = true;
+  updateControls();
+  try { await action(); }
+  catch (error) { target.textContent = errorText(error); }
+  finally { busy = false; updateControls(); }
+}
+function renderSaved() {
+  savedList.replaceChildren();
+  const query = search.value.trim().toLocaleLowerCase();
+  const filtered = list.filter(({title}) => title.toLocaleLowerCase().includes(query));
+  if (!filtered.length && session) {
+    historyFeedback.textContent = query ? "No matching chat titles." : "No saved chats in this mode.";
+  } else {
+    historyFeedback.textContent = "";
+  }
+  for (const item of filtered) {
+    const li = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "saved-chat";
+    if (item.id === current().id) button.setAttribute("aria-current", "true");
+    const title = document.createElement("span");
+    title.dir = "auto";
+    title.textContent = item.title;
+    const date = document.createElement("small");
+    date.textContent = new Date(item.updated).toLocaleString();
+    button.append(title, date);
+    button.disabled = busy;
+    button.addEventListener("click", () => work(async () => {
+      threads[mode] = await request("chats/read", {mode, id:item.id});
+      promptBox.value = "";
+      feedback.textContent = "";
+      render();
+      renderSaved();
+      if (drawer.open) closePanel();
+    }, historyFeedback));
+    li.append(button);
+    savedList.append(li);
+  }
+}
+async function updateSaved() {
+  if (!saved) return;
+  list = (await request("chats/list", {mode})).chats;
+  renderSaved();
+}
+function closePanel() {
+  if (drawer.open) drawer.close();
+  byId("saved").setAttribute("aria-expanded", "false");
+}
+drawer.addEventListener("close", () => byId("saved").setAttribute("aria-expanded", "false"));
+function changeMode(value) {
+  if (!session || busy || mode === value) return;
+  mode = value;
+  byId("history-mode").textContent = mode === "local" ? "Local chats" : "OpenAI chats";
+  promptBox.value = "";
+  search.value = "";
+  list = [];
+  renderSaved();
+  switchers.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
+  note.textContent = mode === "local" ? "Local · These messages are not sent to OpenAI."
+    : "Cloud · Sending shares your message and a short context from this cloud chat with OpenAI.";
+  feedback.textContent = "";
+  render();
+  work(updateSaved, historyFeedback);
+}
+function startNew() {
+  if (!session || busy) return;
+  threads[mode] = newThread();
+  promptBox.value = "";
+  feedback.textContent = "";
+  render();
+  renderSaved();
+  closePanel();
+  promptBox.focus();
+}
+switchers.forEach((button) => button.addEventListener("click", () => changeMode(button.dataset.mode)));
+empty.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => {
+  if (busy || !session) return;
+  promptBox.value = button.dataset.prompt;
+  promptBox.focus();
+}));
+byId("reset").addEventListener("click", startNew);
+byId("new-saved").addEventListener("click", startNew);
+byId("saved").addEventListener("click", () => {
+  if (!saved || !mobile.matches || drawer.open) return;
+  drawer.showModal();
+  byId("saved").setAttribute("aria-expanded", "true");
+  byId("close-history").focus();
+  work(updateSaved, historyFeedback);
+});
+byId("close-history").addEventListener("click", closePanel);
+drawer.addEventListener("click", (event) => { if (event.target === drawer) closePanel(); });
+search.addEventListener("input", renderSaved);
+byId("rename").addEventListener("click", () => {
+  byId("rename-form").hidden = false;
+  byId("rename-title").value = current().title;
+  byId("rename-title").focus();
+});
+byId("cancel-rename").addEventListener("click", () => {
+  byId("rename-form").hidden = true;
+  byId("rename-title").value = "";
+  byId("rename").focus();
+});
+byId("rename-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const title = byId("rename-title").value.trim();
+  if (!title) return;
+  work(async () => {
+    await request("chats/rename", {mode, id:current().id, title});
+    current().title = title;
+    render();
+    await updateSaved();
+    feedback.textContent = "Chat renamed.";
+  });
+});
+byId("delete").addEventListener("click", () => {
+  if (!confirm("Delete this saved chat? This cannot be undone.")) return;
+  work(async () => {
+    await request("chats/delete", {mode, id:current().id});
+    threads[mode] = newThread();
+    render();
+    await updateSaved();
+    feedback.textContent = "Chat deleted.";
+  });
+});
+byId("export").addEventListener("click", () => work(async () => {
+  const thread = await request("chats/read", {mode, id:current().id});
+  const content = [thread.title, mode === "local" ? "Mode: Local" : "Mode: OpenAI",
+    ...thread.messages.map(({role, content}) => (role === "user" ? "You" : "Assistant") + ":\n" + content)].join("\n\n");
+  const url = URL.createObjectURL(new Blob([content], {type:"text/plain;charset=utf-8"}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "osher-ai-chat.txt";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}));
+byId("composer").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const content = promptBox.value.trim();
+  if (!content || busy || !session) return;
+  if (encoder.encode(content).length > 3500) { feedback.textContent = notices.size; return; }
+  work(async () => {
+    feedback.textContent = mode === "local" ? "Running the local model…" : "Waiting for OpenAI…";
+    const thread = current();
+    let result;
+    if (saved) {
+      result = await request("chats/send", {mode, id:thread.id, message:content});
+      thread.id = result.id;
+      if (!thread.title) thread.title = Array.from(content.replace(/\s+/g, " ")).slice(0, 80).join("");
+    } else {
+      const pending = {role:"user", content};
+      const messages = [4, 2, 0].map((count) => [...(count ? thread.messages.slice(-count) : []), pending])
+        .find((batch) => batch.reduce((n, msg) => n + encoder.encode(msg.content).length, 0) <= 3500);
+      result = await request("chat", {mode, messages});
+    }
+    thread.messages.push({role:"user",content},{role:"assistant",content:result.answer});
+    promptBox.value = "";
+    feedback.textContent = "";
+    render();
+    await updateSaved();
+  });
+});
+updateControls();
+request("status").then((cfg) => {
+  if (typeof cfg.demo !== "boolean" || typeof cfg.history !== "boolean") throw Error(notices.access);
+  session = true;
+  model = cfg.local_model;
+  byId("local-model").textContent = model;
+  saved = cfg.history;
+  panel.hidden = !saved;
+  byId("sidebar-slot").hidden = !saved;
+  byId("saved").hidden = !saved;
+  byId("settings-model").textContent = "Local model: " + model;
+  byId("privacy").textContent = saved
+    ? "Chats are saved on your private server. Switching modes does not transfer the conversation."
+    : "Chats stay in this tab. Switching modes does not transfer the conversation.";
+  if (cfg.demo) { byId("status").classList.add("demo"); byId("status").lastChild.textContent = " Preview only"; }
+  updateControls();
+  return work(updateSaved, historyFeedback);
+}).catch((error) => {
+  clearSession();
+  feedback.textContent = errorText(error);
+});
+window.addEventListener("pagehide", clearSession);
+window.addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });

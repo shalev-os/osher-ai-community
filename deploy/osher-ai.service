@@ -1,0 +1,35 @@
+[Unit]
+Description=Osher AI private origin
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/osher-ai
+EnvironmentFile=/etc/osher-ai/web.env
+LoadCredential=openai:/etc/osher-ai/openai.key
+ExecStart=/opt/osher-ai/.venv/bin/python /opt/osher-ai/app.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0077
+StateDirectory=osher-ai
+StateDirectoryMode=0700
+CPUQuota=35%
+MemoryMax=150M
+TasksMax=48
+
+[Install]
+WantedBy=multi-user.target

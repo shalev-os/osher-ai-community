@@ -1,0 +1,15 @@
+__pycache__/
+.venv/
+.env
+*.key
+*.pem
+.env.*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.log
+state/
+backups/

@@ -1,0 +1,9 @@
+# Install only inside an existing, Access-protected private server block.
+# Do not add to a public virtual host or use an independent public listener.
+location ^~ /ai/ {
+    client_max_body_size 16k;
+    proxy_pass http://127.0.0.1:8074;
+    proxy_set_header Cf-Access-Jwt-Assertion $http_cf_access_jwt_assertion;
+    proxy_read_timeout 70s;
+    access_log off;
+}
