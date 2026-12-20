@@ -140,6 +140,36 @@ mobile.addEventListener("change", placeHistory);
 placeHistory();
 const switchers = [...document.querySelectorAll("[data-mode]")];
 const TAB_LIMIT = 10;
+const TAB_STORAGE = "osher-ui-tabs-v1";
+let rememberReady = false;
+function readTabState() {
+  try {
+    const raw = sessionStorage.getItem(TAB_STORAGE);
+    return raw && raw.length < 1600 ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+function saveTabState() {
+  if (!session || !rememberReady) return;
+  const state = {};
+  for (const side of localEnabled ? ["openai","local"] : ["openai"]) {
+    const space = threads[side];
+    state[side] = {selected:space.open.indexOf(space.selected),ids:space.open.map(thread => thread.id)};
+  }
+  try { sessionStorage.setItem(TAB_STORAGE,JSON.stringify(state)); } catch { /* unavailable */ }
+}
+function buildTabSet(raw) {
+  if (!raw || !Array.isArray(raw.ids)) return tabSet();
+  const open = [], seen = new Set();
+  let selected;
+  for (const [i,id] of raw.ids.slice(0,TAB_LIMIT).entries()) {
+    if (id !== null && (typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id) || seen.has(id))) continue;
+    if (id !== null) seen.add(id);
+    const thread = {...newThread(),id,unloaded:id !== null};
+    open.push(thread);
+    if (i === raw.selected) selected = thread;
+  }
+  return open.length ? {open,selected:selected ?? open[0]} : tabSet();
+}
 const newThread = () => ({id:null,title:"",messages:[],draft:"",scroll:null});
 function tabSet() {
   const first = newThread();
@@ -197,6 +227,45 @@ function activateTab(thread) {
   threads[mode].selected = thread;
   showCurrent();
 }
+async function loadTab(thread) {
+  if (!thread.unloaded) return true;
+  try {
+    const history = await request("chats/read", {mode,id:thread.id});
+    thread.title = history.title;
+    thread.messages = history.messages;
+    thread.unloaded = false;
+    return true;
+  } catch (error) {
+    if (error.message === notices.missing) {
+      removeTab(thread);
+      return false;
+    }
+    throw error;
+  }
+}
+async function loadSelectedTab() {
+  // Stale IDs are removed; at most one existing chat is loaded.
+  while (session && current().unloaded) {
+    if (await loadTab(current())) break;
+  }
+  if (session) showCurrent();
+}
+async function chooseTab(thread) {
+  if (!session || busy) return;
+  if (!thread.unloaded) {
+    activateTab(thread);
+    return;
+  }
+  await work(async () => {
+    if (await loadTab(thread)) {
+      if (thread === current()) showCurrent();
+      else activateTab(thread);
+    } else {
+      await loadSelectedTab();
+      feedback.textContent = notices.missing;
+    }
+  });
+}
 function removeTab(thread) {
   const tabs = currentTabs(), oldIndex = tabs.indexOf(thread);
   if (oldIndex === -1) return;
@@ -212,7 +281,9 @@ function removeTab(thread) {
     updateControls();
   }
 }
-function clearSession() {
+function clearSession(preserveTabs = false) {
+  rememberReady = false;
+  if (!preserveTabs) try { sessionStorage.removeItem(TAB_STORAGE); } catch { /* unavailable */ }
   session = false;
   byId("choose-workspace").hidden = true;
   selectWorkspace(false);
@@ -257,8 +328,9 @@ function renderTabs() {
   tabbar.hidden = !session;
   openTabs.replaceChildren();
   if (!session) return;
+  saveTabState();
   for (const [index,thread] of currentTabs().entries()) {
-    const label = thread.title || (index === 0 ? "New chat" : "New chat " + (index + 1));
+    const label = thread.title || (thread.unloaded ? "Saved chat" : "") || (index === 0 ? "New chat" : "New chat " + (index + 1));
     const item = document.createElement("div");
     item.className = "chat-tab";
     if (thread === current()) item.dataset.active = "true";
@@ -271,19 +343,19 @@ function renderTabs() {
     text.textContent = label;
     text.dir = "auto";
     select.append(text);
-    select.addEventListener("click", () => {
+    select.addEventListener("click", async () => {
       if (!session || busy) return;
-      activateTab(thread);
+      await chooseTab(thread);
       const active = openTabs.querySelector(".chat-tab-select[aria-pressed=true]");
       active?.focus({preventScroll:true});
       revealActiveTab();
     });
-    select.addEventListener("keydown", (event) => {
+    select.addEventListener("keydown", async (event) => {
       const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
       if (!delta || busy) return;
       event.preventDefault();
       const tabs = currentTabs();
-      activateTab(tabs[(index + delta + tabs.length) % tabs.length]);
+      await chooseTab(tabs[(index + delta + tabs.length) % tabs.length]);
       const active = openTabs.querySelector(".chat-tab-select[aria-pressed=true]");
       active?.focus({preventScroll:true});
       revealActiveTab();
@@ -294,11 +366,12 @@ function renderTabs() {
     close.title = "Close tab";
     close.setAttribute("aria-label", "Close tab: " + label);
     close.append(glyph("close"));
-    close.addEventListener("click", () => {
+    close.addEventListener("click", async () => {
       if (!session || busy) return;
       const draft = thread === current() ? promptBox.value : thread.draft;
       if (draft.trim() && !confirm("Close this tab and discard its unsent draft? Saved messages are kept.")) return;
       removeTab(thread);
+      if (current().unloaded) await work(loadSelectedTab);
       openTabs.querySelector(".chat-tab-select[aria-pressed=true]")?.focus({preventScroll:true});
     });
     item.append(select,close);
@@ -458,7 +531,7 @@ function updateControls() {
     byId("rename"), byId("delete"), byId("export"), ...savedList.querySelectorAll("button"), ...openTabs.querySelectorAll("button")]) {
     button.disabled = blocked;
   }
-  const canCompose = session && (!busy || (pendingMessage !== null && queuedMessage === null));
+  const canCompose = session && !current().unloaded && (!busy || (pendingMessage !== null && queuedMessage === null));
   send.disabled = !canCompose;
   promptBox.readOnly = !canCompose;
 }
@@ -492,11 +565,11 @@ function renderSaved() {
     date.textContent = new Date(item.updated).toLocaleString();
     button.append(title, date);
     button.disabled = busy;
-    button.addEventListener("click", () => {
+    button.addEventListener("click", async () => {
       if (!session || busy) return;
       const existing = currentTabs().find((thread) => thread.id === item.id);
       if (existing) {
-        activateTab(existing);
+        await chooseTab(existing);
         if (drawer.open) closePanel();
         return;
       }
@@ -559,6 +632,7 @@ function renderSaved() {
         const tab = currentTabs().find((thread) => thread.id === item.id);
         if (tab) removeTab(tab);
         await updateSaved();
+        if (current().unloaded) await loadSelectedTab();
         historyFeedback.textContent = "Chat deleted.";
         byId("new-saved").focus();
       }, historyFeedback);
@@ -580,7 +654,12 @@ document.addEventListener("click", (event) => {
 async function updateSaved() {
   if (!saved) return;
   list = (await request("chats/list", {mode})).chats;
+  const titles = new Map(list.map(({id,title}) => [id,title]));
+  for (const thread of currentTabs()) {
+    if (thread.unloaded && titles.has(thread.id)) thread.title = titles.get(thread.id);
+  }
   renderSaved();
+  renderTabs();
 }
 function closePanel() {
   closeSavedActions();
@@ -601,7 +680,7 @@ function changeMode(value) {
   note.textContent = mode === "local" ? "Local · Messages stay on your server."
     : "Cloud · Sending shares your message and a short context from this cloud chat with OpenAI.";
   showCurrent();
-  work(updateSaved, historyFeedback);
+  work(async () => { await updateSaved(); await loadSelectedTab(); }, historyFeedback);
 }
 function startNew() {
   if (!session || busy) return;
@@ -666,6 +745,7 @@ byId("delete").addEventListener("click", () => {
     await request("chats/delete", {mode, id:current().id});
     removeTab(current());
     await updateSaved();
+    if (current().unloaded) await loadSelectedTab();
     feedback.textContent = "Chat deleted.";
   });
 });
@@ -685,7 +765,7 @@ byId("export").addEventListener("click", () => work(async () => {
 byId("composer").addEventListener("submit", (event) => {
   event.preventDefault();
   const content = promptBox.value.trim();
-  if (!content || !session) return;
+  if (!content || !session || current().unloaded) return;
   if (encoder.encode(content).length > 3500) { feedback.textContent = notices.size; return; }
   if (busy) {
     if (pendingMessage === null || queuedMessage !== null) return;
@@ -843,6 +923,11 @@ request("status").then((cfg) => {
     byId("settings-model").textContent = "Local model: " + model;
   }
   saved = cfg.history;
+  const layout = readTabState();
+  if (layout) {
+    threads.openai = buildTabSet(layout.openai);
+    if (localEnabled) threads.local = buildTabSet(layout.local);
+  }
   panel.hidden = !saved;
   byId("sidebar-slot").hidden = !saved;
   byId("saved").hidden = !saved;
@@ -852,10 +937,18 @@ request("status").then((cfg) => {
   if (cfg.demo) { byId("status").classList.add("demo"); byId("status").lastChild.textContent = " Preview only"; }
   updateControls();
   render();
-  return work(updateSaved, historyFeedback);
+  return work(async () => {
+    try {
+      await updateSaved();
+      await loadSelectedTab();
+    } finally {
+      rememberReady = session;
+      if (session) renderTabs();
+    }
+  }, historyFeedback);
 }).catch((error) => {
   clearSession();
   feedback.textContent = errorText(error);
 });
-window.addEventListener("pagehide", clearSession);
+window.addEventListener("pagehide", () => { saveTabState(); clearSession(true); });
 window.addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });

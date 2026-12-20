@@ -96,4 +96,43 @@ async function test(fail, queue = false) {
     assert.equal(code.children[1].children[0].textContent,"<img src=unsafe onerror=alert(1)>");
   }
 }
-(async () => { await test(false); await test(true); await test(false,true); await test(true,true); console.log("Typing and sequential send: success, failure and draft recovery passed."); })().catch(e=>{console.error(e);process.exitCode=1;});
+async function testRestore() {
+  const elems = new Map();
+  const el = (key) => { if (!elems.has(key)) elems.set(key,new Element()); return elems.get(key); };
+  const first = "a".repeat(32), second = "b".repeat(32);
+  const values = new Map([["osher-ui-tabs-v1",JSON.stringify({openai:{ids:[null,first,second],selected:2}})]]);
+  const handlers = {};
+  const reads = [];
+  const fetch = async (path, {body}) => {
+    let data;
+    if (path === "./status") data = {demo:false,history:true,local_enabled:false};
+    else if (path === "./chats/list") data = {chats:[]};
+    else if (path === "./chats/read") {
+      const {id} = JSON.parse(body);
+      reads.push(id);
+      data = {id,title:"A title",messages:[{role:"user",content:"Private transcript"}]};
+    } else assert.fail(path);
+    return {type:"basic",status:200,ok:true,json:async () => data};
+  };
+  runInNewContext(readFileSync("static/app.js","utf8"),{
+    TextEncoder, document:{getElementById:el,querySelector:el,querySelectorAll:()=>[],
+      documentElement:el("documentElement"),addEventListener(){},createElement:()=>new Element(),createElementNS:()=>new Element()},
+    window:{addEventListener(name,fn){handlers[name]=fn;}},navigator:{},
+    matchMedia:()=>({matches:false,addEventListener(){}}),
+    localStorage:{getItem:()=>null},sessionStorage:{getItem:(k)=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:(k)=>values.delete(k)},
+    fetch,setTimeout,setInterval:()=>0,
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(reads,[second]);
+  assert.equal(el("chat-tabs").children.length,3);
+  assert.equal(el("chat-tabs").children[2].children[0].attrs["aria-pressed"],"true");
+  assert.equal(el("chat").children[0].children[1].textContent,"Private transcript");
+  await el("chat-tabs").children[1].children[0].listeners.click();
+  assert.deepEqual(reads,[second,first]);
+  handlers.pagehide();
+  const saved = values.get("osher-ui-tabs-v1");
+  assert.deepEqual(JSON.parse(saved),{openai:{ids:[null,first,second],selected:1}});
+  assert.ok(!saved.includes("Private transcript") && !saved.includes("A title"));
+}
+
+(async () => { await test(false); await test(true); await test(false,true); await test(true,true); await testRestore(); console.log("Typing and sequential send: success, failure and draft recovery passed."); })().catch(e=>{console.error(e);process.exitCode=1;});
