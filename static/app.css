@@ -438,3 +438,8 @@ html,body,.workspace{background-color:var(--header-solid)}
 .reply-table th{background:var(--tile);font-weight:700}
 .reply-table tr:last-child td{border-bottom:0}
 .reply-table tr:nth-child(even){background:var(--chat-bg)}
+
+.stream-message p:last-child::after{content:" ▍";color:var(--brand);opacity:.8}
+.server-metrics dt{margin-bottom:2px}
+.server-metrics dd{font-variant-numeric:tabular-nums}
+.server-metrics [id="ops-load"],.server-metrics [id="ops-memory"]{font-size:clamp(.94rem,3vw,1.22rem)}

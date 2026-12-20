@@ -178,7 +178,7 @@ function tabSet() {
 const threads = {local:tabSet(), openai:tabSet()};
 const tabbar = byId("chat-tabbar"), openTabs = byId("chat-tabs");
 const encoder = new TextEncoder();
-let pendingMessage = null, queuedMessage = null;
+let pendingMessage = null, queuedMessage = null, pendingDelta = "", cloudStream = false;
 let mode = "openai", localEnabled = false, busy = false, session = false, saved = false, list = [], model = "Local model";
 const notices = {
   access: "Your private session expired. Refresh and sign in again.",
@@ -290,6 +290,7 @@ function clearSession(preserveTabs = false) {
   saved = false;
   pendingMessage = null;
   queuedMessage = null;
+  pendingDelta = "";
   threads.local = tabSet();
   threads.openai = tabSet();
   list = [];
@@ -319,6 +320,59 @@ async function request(path, payload) {
   const result = await res.json();
   if (!res.ok) throw Error(notices[result.error] || notices.provider);
   return result;
+}
+async function streamRequest(payload, onDelta) {
+  const res = await fetch("./chats/stream", {
+    method:"POST", credentials:"same-origin", cache:"no-store", redirect:"manual",
+    headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload),
+  });
+  if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) {
+    clearSession();
+    throw Error(notices.access);
+  }
+  if (!res.ok) {
+    const detail = await res.json().catch(() => ({}));
+    throw Error(notices[detail.error] || notices.provider);
+  }
+  if (!res.body || !res.headers.get("Content-Type")?.includes("application/x-ndjson")) throw Error(notices.provider);
+  const reader = res.body.getReader(), decoder = new TextDecoder();
+  let lineBuffer = "", total = 0, doneEvent = null;
+  try {
+    for (;;) {
+      const frame = await reader.read();
+      if (frame.done) break;
+      total += frame.value.byteLength;
+      if (total > 250000) throw Error(notices.provider);
+      lineBuffer += decoder.decode(frame.value, {stream:true});
+      let boundary;
+      while ((boundary = lineBuffer.indexOf("\n")) >= 0) {
+        const line = lineBuffer.slice(0,boundary);
+        lineBuffer = lineBuffer.slice(boundary+1);
+        if (!line) continue;
+        const event = JSON.parse(line);
+        if (typeof event.error === "string") throw Error(notices[event.error] || notices.provider);
+        if (typeof event.delta === "string") onDelta(event.delta);
+        if (event.done && typeof event.done.id === "string" && typeof event.done.answer === "string") {
+          doneEvent = event.done;
+          break;
+        }
+      }
+      if (doneEvent) break;
+    }
+    if (!doneEvent) throw Error(notices.provider);
+    return doneEvent;
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+function showDelta(delta) {
+  const shouldFollow = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 95;
+  const existing = byId("stream-preview");
+  pendingDelta += delta;
+  if (!existing) render();
+  else existing.textContent = pendingDelta;
+  if (shouldFollow) chat.scrollTop = chat.scrollHeight;
 }
 function errorText(error) {
   return Object.values(notices).includes(error.message)
@@ -591,7 +645,19 @@ function render() {
     }
     chat.append(block);
   }
-  if (waiting) {
+  if (waiting && pendingDelta) {
+    const stream = document.createElement("article");
+    stream.className = "msg stream-message";
+    stream.setAttribute("aria-live","off");
+    const name = document.createElement("strong");
+    name.textContent = "Osher AI";
+    const text = document.createElement("p");
+    text.id = "stream-preview";
+    text.dir = "auto";
+    text.textContent = pendingDelta;
+    stream.append(name,text);
+    chat.append(stream);
+  } else if (waiting) {
     const typing = document.createElement("div");
     typing.className = "typing-indicator";
     typing.setAttribute("role", "status");
@@ -877,6 +943,7 @@ byId("composer").addEventListener("submit", (event) => {
     feedback.textContent = "";
     const thread = current();
     pendingMessage = content;
+    pendingDelta = "";
     promptBox.value = "";
     render();
     try {
@@ -884,7 +951,9 @@ byId("composer").addEventListener("submit", (event) => {
         const message = pendingMessage;
         let result;
         if (saved) {
-          result = await request("chats/send", {mode, id:thread.id, message});
+          const payload = {mode, id:thread.id, message};
+          if (cloudStream && mode === "openai") result = await streamRequest(payload, showDelta);
+          else result = await request("chats/send", payload);
           thread.id = result.id;
         } else {
           const pending = {role:"user", content:message};
@@ -896,6 +965,7 @@ byId("composer").addEventListener("submit", (event) => {
         if (!thread.title) thread.title = Array.from(message.replace(/\s+/g," ")).slice(0,80).join("");
         pendingMessage = queuedMessage;
         queuedMessage = null;
+        pendingDelta = "";
         render();
       }
     } catch (error) {
@@ -905,6 +975,7 @@ byId("composer").addEventListener("submit", (event) => {
       throw error;
     } finally {
       pendingMessage = queuedMessage = null;
+      pendingDelta = "";
       if (session) render();
     }
     await updateSaved();
@@ -930,15 +1001,16 @@ function selectWorkspace(server) {
     serverPaused = null;
     serverSnapshot = null;
     byId("server-snapshot").disabled = true;
+    byId("server-export").disabled = true;
     byId("server-feedback").textContent = "";
   }
 }
 async function loadServer(path, payload) {
   if (!session || !serverMode || serverBusy) return;
   const refresh = byId("server-refresh"), control = byId("server-pause"), result = byId("server-feedback");
-  const snapshot = byId("server-snapshot");
+  const snapshot = byId("server-snapshot"), exportButton = byId("server-export");
   serverBusy = true;
-  refresh.disabled = control.disabled = snapshot.disabled = true;
+  refresh.disabled = control.disabled = snapshot.disabled = exportButton.disabled = true;
   result.textContent = "";
   try {
     const info = await request(path, payload);
@@ -951,6 +1023,11 @@ async function loadServer(path, payload) {
     byId("ops-request").textContent = info.active_request ? "Yes" : "No";
     byId("ops-uptime").textContent = info.uptime_seconds < 60 ? "Under 1 min" : Math.floor(info.uptime_seconds / 60) + " min";
     byId("ops-storage").textContent = (info.state_free_mib / 1024).toFixed(1) + " GiB";
+    byId("ops-load").textContent = Number.isFinite(info.host_load_1m) ? info.host_load_1m.toFixed(1) +
+      (Number.isFinite(info.host_logical_cpus) ? " / " + info.host_logical_cpus + " CPUs" : "") : "Unavailable";
+    byId("ops-memory").textContent = Number.isFinite(info.host_memory_available_mib) && Number.isFinite(info.host_memory_total_mib)
+      ? (info.host_memory_available_mib / 1024).toFixed(1) + " / " + (info.host_memory_total_mib / 1024).toFixed(1) + " GiB"
+      : "Unavailable";
     control.textContent = info.paused ? "Resume new requests" : "Pause new requests";
     if (path === "server/admission") result.textContent = info.paused ? "New requests paused." : "New requests resumed.";
   } catch (error) {
@@ -961,9 +1038,32 @@ async function loadServer(path, payload) {
     serverBusy = false;
     refresh.disabled = false;
     control.disabled = serverPaused === null;
-    snapshot.disabled = serverSnapshot === null;
+    snapshot.disabled = exportButton.disabled = serverSnapshot === null;
   }
 }
+byId("server-export").addEventListener("click", () => {
+  if (!session || !serverMode || !serverSnapshot || serverBusy) return;
+  const snap = serverSnapshot;
+  const report = {
+    captured_at: new Date(snap.readAt).toISOString(),
+    cloud_admission: snap.paused ? "paused" : "allowed",
+    request_running: snap.active_request,
+    app_uptime_seconds: snap.uptime_seconds,
+    chat_storage_free_mib: snap.state_free_mib,
+    host_load_1m: snap.host_load_1m ?? null,
+    host_logical_cpus: snap.host_logical_cpus ?? null,
+    host_memory_available_mib: snap.host_memory_available_mib ?? null,
+    host_memory_total_mib: snap.host_memory_total_mib ?? null,
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(report,null,2)], {type:"application/json"}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "osher-ai-status.json";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url),1000);
+});
 byId("server-snapshot").addEventListener("click", () => {
   if (!session || !serverMode || !serverSnapshot || busy) return;
   const snap = serverSnapshot;
@@ -982,7 +1082,10 @@ byId("server-snapshot").addEventListener("click", () => {
     "Request in progress: " + (snap.active_request ? "Yes" : "No"),
     "Osher AI uptime: " + Math.floor(snap.uptime_seconds / 60) + " minutes",
     "Storage available for chat state: " + (snap.state_free_mib / 1024).toFixed(1) + " GiB",
-    "This snapshot does not test provider or host health.",
+    "Host load (1 minute): " + (snap.host_load_1m ?? "Unavailable"),
+    "Host logical CPUs: " + (snap.host_logical_cpus ?? "Unavailable"),
+    "Host available memory: " + (snap.host_memory_available_mib ?? "Unavailable") + " MiB",
+    "This snapshot describes the app and host resources, but does not test provider health.",
   ].join("\n");
   selectWorkspace(false);
   currentTabs().push(thread);
@@ -1009,6 +1112,7 @@ updateControls();
 request("status").then((cfg) => {
   if (typeof cfg.demo !== "boolean" || typeof cfg.history !== "boolean") throw Error(notices.access);
   session = true;
+  cloudStream = cfg.cloud_stream === true && typeof TextDecoder === "function";
   byId("choose-workspace").hidden = cfg.server_controls !== true;
   byId("starter-server").hidden = cfg.server_controls !== true;
   byId("starter-history").hidden = cfg.history !== true;

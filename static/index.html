@@ -80,13 +80,16 @@
         <div><dt>Request in progress</dt><dd id="ops-request">Checking…</dd></div>
         <div><dt>Osher AI uptime</dt><dd id="ops-uptime">Checking…</dd></div>
         <div><dt>Storage available</dt><dd id="ops-storage">Checking…</dd></div>
+        <div><dt>Host load · 1 min</dt><dd id="ops-load">Checking…</dd></div>
+        <div><dt>Host memory available</dt><dd id="ops-memory">Checking…</dd></div>
       </dl>
       <p>Pausing stops new requests. In-progress replies can finish, and saved chats stay available.</p>
       <div class="server-actions">
         <button id="server-snapshot" type="button" disabled title="Draft a chat with this snapshot">Analyze snapshot</button>
+        <button id="server-export" type="button" disabled>Export report</button>
         <button id="server-pause" type="button" disabled>Pause new requests</button>
       </div>
-      <p class="server-disclosure">Analyze snapshot creates an unsent draft. Review it before sending.</p>
+      <p class="server-disclosure">Analyze snapshot creates an unsent draft. Export downloads the measurements without sending them to a provider.</p>
       <p id="server-feedback" role="status"></p>
     </section>
     </main>

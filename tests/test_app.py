@@ -14,9 +14,9 @@ CFG = {"demo": False, "local_enabled": True, "base": "/ai/", "origin": "https://
 
 
 @contextmanager
-def web(provider, cfg=CFG):
+def web(provider, cfg=CFG, streaming_provider=app.stream_openai):
     server = ThreadingHTTPServer(("127.0.0.1", 0),
-                                 app.handler(cfg, lambda token: token == "good-test-assertion", provider))
+                                 app.handler(cfg, lambda token: token == "good-test-assertion", provider, streaming_provider))
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
     try:
@@ -125,7 +125,8 @@ class AppTest(unittest.TestCase):
                 self.assertEqual(call(port, "POST", "/ai/server/anything", b"{}")[0], 404)
                 status, body, _ = call(port, "POST", "/ai/server/status", b"{}")
                 self.assertEqual(status, 200)
-                self.assertEqual(set(json.loads(body)), {"paused","active_request","uptime_seconds","state_free_mib"})
+                self.assertEqual(set(json.loads(body)), {"paused","active_request","uptime_seconds","state_free_mib",
+                    "host_load_1m","host_logical_cpus","host_memory_total_mib","host_memory_available_mib"})
 
     def test_pause_is_persistent_and_does_not_send_or_hide_history(self):
         seen = []
@@ -148,6 +149,64 @@ class AppTest(unittest.TestCase):
                 self.assertEqual(call(port, "POST", "/ai/server/admission", b'{"paused":false}')[0], 200)
                 self.assertEqual(call(port, "POST", "/ai/chats/send", b'{"id":null,"mode":"openai","message":"test"}')[0], 200)
                 self.assertEqual(seen, ["openai"])
+
+    def test_stream_saves_only_completed_answer_and_respects_provider_boundary(self):
+        seen = []
+        def fake_stream(cfg, messages, emit):
+            seen.append(messages)
+            emit("first ")
+            if messages[-1]["content"] == "fail":
+                raise app.Failure(502, "provider")
+            emit("second")
+            return "first second"
+        def never(*_):
+            self.fail("A streamed request used the nonstream provider.")
+        with tempfile.TemporaryDirectory() as d, web(never, {**CFG, "state":d}, fake_stream) as port:
+            def send(content, **kw):
+                return call(port, "POST", "/ai/chats/stream", json.dumps(
+                    {"mode":"openai","id":None,"message":content}), **kw)
+            self.assertEqual(send("blocked", origin="https://wrong.test")[0],403)
+            self.assertEqual(send("blocked", token="wrong")[0],403)
+            self.assertEqual(seen,[])
+            status, data, headers = send("ok")
+            self.assertEqual(status,200)
+            self.assertEqual(headers["X-Accel-Buffering"],"no")
+            progress = [json.loads(line) for line in data.splitlines()]
+            self.assertEqual(progress[:2],[{"delta":"first "},{"delta":"second"}])
+            last = progress[2]["done"]
+            self.assertEqual(last["answer"],"first second")
+            status, data, _ = send("fail")
+            self.assertEqual(status,200)
+            self.assertEqual([json.loads(line) for line in data.splitlines()],[
+                {"delta":"first "},{"error":"provider"}])
+            status,data,_ = call(port,"POST","/ai/chats/list",b'{"mode":"openai"}')
+            self.assertEqual(status,200)
+            self.assertEqual([item["id"] for item in json.loads(data)["chats"]],[last["id"]])
+            self.assertEqual(call(port,"POST","/ai/server/admission",b'{"paused":true}')[0],200)
+            self.assertEqual(send("paused")[0],503)
+            self.assertEqual(len(seen),2)
+
+    def test_upstream_stream_parses_events_without_relaying_metadata(self):
+        import io
+        from email.message import Message
+        class Input(io.BytesIO):
+            headers = Message()
+        Input.headers["Content-Type"] = "text/event-stream"
+        events = [
+            {"type":"response.created","sensitive":"not sent"},
+            {"type":"response.output_text.delta","delta":"hello"},
+            {"type":"response.output_text.delta","delta":" world"},
+            {"type":"response.completed"},
+        ]
+        wire = b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events)
+        seen = []
+        with patch("app.openai_key", return_value="fake"), patch("app.HTTP.open",return_value=Input(wire)) as api:
+            self.assertEqual(app.stream_openai(CFG,[],seen.append),"hello world")
+            self.assertEqual(api.call_args.args[0].full_url,"https://api.openai.com/v1/responses")
+            data = json.loads(api.call_args.args[0].data)
+            self.assertTrue(data["stream"])
+            self.assertFalse(data["store"])
+        self.assertEqual(seen,["hello"," world"])
 
     def test_history_requires_private_directory(self):
         with tempfile.TemporaryDirectory() as directory:

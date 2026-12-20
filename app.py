@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from history import History, HistoryError
+from server_metrics import snapshot as host_snapshot
 
 LOCAL_MODELS = ("qwen3:1.7b", "qwen3:4b-instruct-2507-q4_K_M", "dicta-il/DictaLM-3.0-1.7B-Thinking:q4_k_m")
 
@@ -148,6 +149,88 @@ def post(url, data, headers=None, timeout=55):
         raise Failure(502, "provider")
 
 
+def openai_key(cfg):
+    try:
+        key = Path(cfg["key"]).read_text(encoding="ascii").strip() if cfg["key"] else ""
+    except (OSError, UnicodeError):
+        key = ""
+    if not re.fullmatch(r"sk-[A-Za-z0-9_-]{20,}", key):
+        raise Failure(503, "key")
+    return key
+
+
+def openai_request(messages, *, streaming=False):
+    payload = {"model": "gpt-5.4-mini", "input": messages, "store": False, "max_output_tokens": 256}
+    if streaming:
+        payload["stream"] = True
+    return payload
+
+
+def stream_openai(cfg, messages, on_delta):
+    key = openai_key(cfg)
+    req = urllib.request.Request(
+        "https://api.openai.com/v1/responses",
+        json.dumps(openai_request(messages, streaming=True)).encode(),
+        {"Content-Type":"application/json","Accept":"text/event-stream","Authorization":"Bearer " + key},
+        method="POST",
+    )
+    started = time.monotonic()
+    limit, count, raw_count = 8000, 0, 0
+    pieces, data = [], []
+    try:
+        with HTTP.open(req, timeout=40) as response:
+            if response.headers.get_content_type() != "text/event-stream":
+                raise Failure(502, "provider")
+            while True:
+                raw = response.readline(65537)
+                raw_count += len(raw)
+                if not raw or len(raw) > 65536 or raw_count > MAX_RESULT or time.monotonic() - started > 58:
+                    break
+                line = raw.rstrip(b"\r\n")
+                if line.startswith(b"data:"):
+                    data.append(line[5:].lstrip())
+                    continue
+                if line or not data:
+                    continue
+                packet = b"\n".join(data)
+                data.clear()
+                if packet == b"[DONE]":
+                    break
+                item = json.loads(packet)
+                if not isinstance(item, dict):
+                    raise Failure(502, "provider")
+                kind = item.get("type")
+                if kind in ("response.output_text.delta","response.refusal.delta"):
+                    delta = item.get("delta")
+                    if not isinstance(delta, str):
+                        raise Failure(502, "provider")
+                    delta = delta[:limit-count]
+                    if delta:
+                        pieces.append(delta)
+                        count += len(delta)
+                        on_delta(delta)
+                elif kind in ("response.completed","response.incomplete"):
+                    if kind == "response.incomplete":
+                        detail = (item.get("response") or {}).get("incomplete_details") or {}
+                        if detail.get("reason") != "max_output_tokens":
+                            raise Failure(502, "provider")
+                    text = "".join(pieces)
+                    if text.strip():
+                        return text
+                    break
+                elif kind in ("response.failed","error"):
+                    break
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            raise Failure(429, "limit") from None
+        raise Failure(502, "provider") from None
+    except (BrokenPipeError, ConnectionResetError):
+        raise
+    except (OSError, ValueError, AttributeError, TypeError):
+        raise Failure(502, "provider") from None
+    raise Failure(502, "provider")
+
+
 def answer(cfg, mode, messages):
     if cfg["demo"]:
         return ("Preview reply only. No model was contacted."
@@ -159,15 +242,9 @@ def answer(cfg, mode, messages):
         }, timeout=60)
         result = response.get("message", {}).get("content", "")
     else:
-        try:
-            key = Path(cfg["key"]).read_text(encoding="ascii").strip() if cfg["key"] else ""
-        except (OSError, UnicodeError):
-            key = ""
-        if not re.fullmatch(r"sk-[A-Za-z0-9_-]{20,}", key):
-            raise Failure(503, "key")
-        response = post("https://api.openai.com/v1/responses", {
-            "model": "gpt-5.4-mini", "input": messages, "store": False, "max_output_tokens": 256,
-        }, {"Authorization": "Bearer " + key}, timeout=40)
+        key = openai_key(cfg)
+        response = post("https://api.openai.com/v1/responses", openai_request(messages),
+                        {"Authorization": "Bearer " + key}, timeout=40)
         result = "\n".join(part.get("text", "") for item in response.get("output", [])
                            for part in item.get("content", []) if part.get("type") == "output_text")
     if not isinstance(result, str) or not result.strip():
@@ -196,7 +273,7 @@ class BoundedServer(ThreadingHTTPServer):
             self.slots.release()
 
 
-def handler(cfg, allowed, provider=answer):
+def handler(cfg, allowed, provider=answer, streaming_provider=stream_openai):
     history = History(cfg["state"]) if cfg.get("state") else None
     local_enabled = cfg.get("local_enabled", False)
     state = Path(cfg["state"]) if history and not cfg["demo"] else None
@@ -250,13 +327,14 @@ def handler(cfg, allowed, provider=answer):
                 BUSY.release()
             return {"paused": paused, "active_request": not idle,
                     "uptime_seconds": int(time.monotonic() - started),
-                    "state_free_mib": fs.f_bavail * fs.f_frsize // (1024 * 1024)}
+                    "state_free_mib": fs.f_bavail * fs.f_frsize // (1024 * 1024),
+                    **host_snapshot()}
 
     def require_mode(mode):
         if mode == "local" and not local_enabled:
             raise Failure(404, "mode_disabled")
 
-    def saved(path, request):
+    def saved(path, request, on_delta=None):
         if not history:
             raise Failure(503, "history")
         mode = request.get("mode")
@@ -266,7 +344,9 @@ def handler(cfg, allowed, provider=answer):
         chat_id = request.get("id")
         if path == "chats/list" and set(request) == {"mode"}:
             return {"chats": history.list(mode)}
-        if path == "chats/send" and set(request) == {"id", "mode", "message"}:
+        if path in ("chats/send", "chats/stream") and set(request) == {"id", "mode", "message"}:
+            if path == "chats/stream" and (on_delta is None or mode != "openai" or cfg["demo"]):
+                raise Failure(404, "path")
             if chat_id is not None and (not isinstance(chat_id, str) or not re.fullmatch(r"[a-f0-9]{32}", chat_id)):
                 raise Failure(400, "request")
             content = request["message"]
@@ -285,7 +365,7 @@ def handler(cfg, allowed, provider=answer):
                     if sum(len(msg["content"].encode()) for msg in candidate) <= MAX_TEXT:
                         batch = candidate
                         break
-                result = provider(cfg, mode, batch)
+                result = streaming_provider(cfg, batch, on_delta) if on_delta else provider(cfg, mode, batch)
                 return {"id": history.append(chat_id, mode, old, content, result), "answer": result}
             finally:
                 BUSY.release()
@@ -326,6 +406,42 @@ def handler(cfg, allowed, provider=answer):
             self.end_headers()
             self.wfile.write(body)
 
+        def emit_stream(self, request):
+            opened = False
+            def write(event):
+                nonlocal opened
+                if not opened:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store, no-transform")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("X-Accel-Buffering", "no")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.close_connection = True
+                    opened = True
+                self.wfile.write(json.dumps(event, ensure_ascii=True).encode("ascii") + b"\n")
+                self.wfile.flush()
+            try:
+                final = saved("chats/stream", request, lambda delta: write({"delta":delta}))
+                write({"done":final})
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                self.close_connection = True
+            except (Failure, HistoryError, sqlite3.Error, OSError, ValueError) as exc:
+                if isinstance(exc, Failure):
+                    status, code = exc.status, exc.code
+                elif isinstance(exc, HistoryError):
+                    status, code = (404 if exc.code == "missing" else 409), exc.code
+                else:
+                    status, code = 503, "history"
+                if opened:
+                    try:
+                        write({"error":code})
+                    except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                        self.close_connection = True
+                else:
+                    self.error(status, code)
+
         def error(self, status, code):
             self.emit(status, {"error": code}, "application/json; charset=utf-8")
 
@@ -338,6 +454,7 @@ def handler(cfg, allowed, provider=answer):
             path = self.path
             if path == cfg["base"] + "status":
                 return self.emit(200, {"demo": cfg["demo"], "history": bool(history), "server_controls": state is not None,
+                                       "cloud_stream": state is not None,
                                        "local_enabled": local_enabled,
                                        "local_model": cfg.get("local_model", LOCAL_MODELS[0]) if local_enabled else None}, "application/json; charset=utf-8")
             if not path.startswith(cfg["base"]) or path[len(cfg["base"]):] not in ASSETS:
@@ -349,7 +466,7 @@ def handler(cfg, allowed, provider=answer):
             if not self.authorize():
                 return self.error(403, "access")
             route = self.path.removeprefix(cfg["base"]) if self.path.startswith(cfg["base"]) else ""
-            if route not in ("chat", "chats/list", "chats/read", "chats/rename", "chats/delete", "chats/send", "server/status", "server/admission"):
+            if route not in ("chat", "chats/list", "chats/read", "chats/rename", "chats/delete", "chats/send", "chats/stream", "server/status", "server/admission"):
                 return self.error(404, "path")
             if self.headers.get_all("Origin") != [cfg["origin"]]:
                 return self.error(403, "origin")
@@ -370,6 +487,8 @@ def handler(cfg, allowed, provider=answer):
                             raise ValueError()
                     except (ValueError, UnicodeError):
                         raise Failure(400, "request")
+                    if route == "chats/stream":
+                        return self.emit_stream(request)
                     action = server_action if route.startswith("server/") else saved
                     return self.emit(200, action(route, request), "application/json; charset=utf-8")
                 if history:
