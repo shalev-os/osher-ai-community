@@ -76,7 +76,7 @@ async function test(fail, queue = false) {
     assert.equal(sends,1);
     assert.ok(el("chat").children.some(node => node.className === "msg mine queued-message"));
   }
-  settle(fail ? json({error:"provider"},false) : json({id:"id",answer:"ok"}));
+  settle(fail ? json({error:"provider"},false) : json({id:"id",answer:"Example\n```html\n<img src=unsafe onerror=alert(1)>\n```"}));
   await new Promise(resolve => setImmediate(resolve));
   if (queue && !fail) {
     assert.equal(sends,2);
@@ -89,6 +89,11 @@ async function test(fail, queue = false) {
   }
   assert.ok(!el("chat").children.some(node => node.className === "typing-indicator"));
   assert.equal(el("prompt").value,fail?(queue?"שלום, זו בדיקה\n\nהודעה שנייה":"שלום, זו בדיקה"):"");
-  assert.equal(el("chat").children.filter(node=>node.className==="msg").length,fail?0:queue?2:1);
+  const answers = el("chat").children.filter(node=>node.className==="msg");
+  assert.equal(answers.length,fail?0:queue?2:1);
+  if (!fail) {
+    const code = answers[0].children.find(node=>node.className==="reply-code");
+    assert.equal(code.children[1].children[0].textContent,"<img src=unsafe onerror=alert(1)>");
+  }
 }
 (async () => { await test(false); await test(true); await test(false,true); await test(true,true); console.log("Typing and sequential send: success, failure and draft recovery passed."); })().catch(e=>{console.error(e);process.exitCode=1;});

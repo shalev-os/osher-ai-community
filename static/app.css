@@ -409,3 +409,15 @@ html,body,.workspace{background-color:var(--header-solid)}
 
 .queued-message{border:1px dashed var(--line);opacity:.8}
 #empty .examples{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+.reply-code{margin:9px 0;max-width:100%;min-width:0;direction:ltr;overflow:hidden;
+  background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.reply-code figcaption{display:flex;justify-content:space-between;align-items:center;min-height:37px;padding:2px 9px 2px 12px;
+  background:var(--tile);color:var(--soft);font:600 .8rem ui-monospace,monospace}
+.reply-code figcaption .glyph-button{min-width:44px;min-height:44px}
+.reply-code figcaption .glyph{width:16px;height:16px}
+.reply-code pre{margin:0;overflow:auto;overscroll-behavior-inline:contain;padding:11px 12px;white-space:pre;
+  font:500 .88em/1.55 ui-monospace,monospace}
+.reply-code code{font:inherit;overflow-wrap:normal}
+.server-actions{display:flex;flex-wrap:wrap;gap:8px}
+.server-workspace .server-disclosure{font-size:.8rem;margin:7px 0}

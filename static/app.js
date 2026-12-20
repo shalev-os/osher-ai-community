@@ -306,6 +306,75 @@ function renderTabs() {
   }
   updateControls();
 }
+function appendReplyText(block, content) {
+  // Only a narrow, text-only subset. Provider text is never inserted as HTML.
+  const tokens = [];
+  let prose = [], code = null;
+  function pushProse() {
+    if (prose.length) tokens.push({kind:"text",content:prose.join("\n")});
+    prose = [];
+  }
+  for (const line of content.split(/\r?\n/)) {
+    if (code) {
+      if (/^\s*```\s*$/.test(line)) {
+        tokens.push({kind:"code",language:code.language,content:code.lines.join("\n")});
+        code = null;
+      } else {
+        code.lines.push(line);
+      }
+    } else {
+      const fence = line.match(/^\s*```([A-Za-z0-9_+.#-]{0,24})\s*$/);
+      if (fence) {
+        pushProse();
+        code = {language:fence[1],lines:[]};
+      } else {
+        prose.push(line);
+      }
+    }
+  }
+  if (code) tokens.push({kind:"code",language:code.language,content:code.lines.join("\n")});
+  pushProse();
+  for (const token of tokens) {
+    if (token.kind === "text") {
+      if (!token.content.trim()) continue;
+      const text = document.createElement("p");
+      text.dir = "auto";
+      text.textContent = token.content;
+      block.append(text);
+      continue;
+    }
+    const figure = document.createElement("figure");
+    figure.className = "reply-code";
+    const caption = document.createElement("figcaption");
+    const language = document.createElement("span");
+    language.textContent = token.language || "Code";
+    caption.append(language);
+    if (navigator.clipboard) {
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "glyph-button";
+      copy.title = "Copy code";
+      copy.setAttribute("aria-label", "Copy code");
+      copy.append(glyph("copy"));
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(token.content);
+          copy.replaceChildren(glyph("check"));
+          feedback.textContent = "Code copied.";
+        } catch {
+          feedback.textContent = "Copy unavailable.";
+        }
+      });
+      caption.append(copy);
+    }
+    const pre = document.createElement("pre");
+    const text = document.createElement("code");
+    text.textContent = token.content;
+    pre.append(text);
+    figure.append(caption,pre);
+    block.append(figure);
+  }
+}
 function render() {
   renderTabs();
   const thread = current();
@@ -320,10 +389,15 @@ function render() {
     block.className = msg.role === "user" ? "msg mine" : "msg";
     const name = document.createElement("strong");
     name.textContent = msg.role === "user" ? "You" : mode === "local" ? "Local assistant" : "Osher AI · Cloud";
-    const text = document.createElement("p");
-    text.dir = "auto";
-    text.textContent = msg.content;
-    block.append(name, text);
+    block.append(name);
+    if (msg.role === "assistant") {
+      appendReplyText(block, msg.content);
+    } else {
+      const text = document.createElement("p");
+      text.dir = "auto";
+      text.textContent = msg.content;
+      block.append(text);
+    }
     if (msg.role === "assistant" && navigator.clipboard) {
       const copy = document.createElement("button");
       copy.type = "button";
@@ -657,7 +731,7 @@ byId("composer").addEventListener("submit", (event) => {
     await updateSaved();
   });
 });
-let serverMode = false, serverPaused = null, serverBusy = false;
+let serverMode = false, serverPaused = null, serverBusy = false, serverSnapshot = null;
 const workspacePicker = byId("workspace-picker");
 function selectWorkspace(server) {
   if (server && (!session || byId("choose-workspace").hidden)) return;
@@ -675,14 +749,17 @@ function selectWorkspace(server) {
     loadServer("server/status", {});
   } else {
     serverPaused = null;
+    serverSnapshot = null;
+    byId("server-snapshot").disabled = true;
     byId("server-feedback").textContent = "";
   }
 }
 async function loadServer(path, payload) {
   if (!session || !serverMode || serverBusy) return;
   const refresh = byId("server-refresh"), control = byId("server-pause"), result = byId("server-feedback");
+  const snapshot = byId("server-snapshot");
   serverBusy = true;
-  refresh.disabled = control.disabled = true;
+  refresh.disabled = control.disabled = snapshot.disabled = true;
   result.textContent = "";
   try {
     const info = await request(path, payload);
@@ -690,6 +767,7 @@ async function loadServer(path, payload) {
     if (typeof info.paused !== "boolean" || typeof info.active_request !== "boolean" ||
         !Number.isFinite(info.uptime_seconds) || !Number.isFinite(info.state_free_mib)) throw Error(notices.server_unavailable);
     serverPaused = info.paused;
+    serverSnapshot = {...info, readAt:Date.now()};
     byId("ops-admission").textContent = info.paused ? "Paused" : "Allowed";
     byId("ops-request").textContent = info.active_request ? "Yes" : "No";
     byId("ops-uptime").textContent = info.uptime_seconds < 60 ? "Under 1 min" : Math.floor(info.uptime_seconds / 60) + " min";
@@ -698,13 +776,39 @@ async function loadServer(path, payload) {
     if (path === "server/admission") result.textContent = info.paused ? "New requests paused." : "New requests resumed.";
   } catch (error) {
     serverPaused = null;
+    serverSnapshot = null;
     if (serverMode) result.textContent = errorText(error);
   } finally {
     serverBusy = false;
     refresh.disabled = false;
     control.disabled = serverPaused === null;
+    snapshot.disabled = serverSnapshot === null;
   }
 }
+byId("server-snapshot").addEventListener("click", () => {
+  if (!session || !serverMode || !serverSnapshot || busy) return;
+  const snap = serverSnapshot;
+  if (Date.now() - snap.readAt > 120000) {
+    byId("server-feedback").textContent = "Refresh to get a current snapshot.";
+    return;
+  }
+  if (currentTabs().length >= TAB_LIMIT) {
+    byId("server-feedback").textContent = notices.tab_limit;
+    return;
+  }
+  const thread = newThread();
+  thread.draft = [
+    "Explain this Osher AI snapshot. Separate what we know from what needs checking, and suggest read-only next steps. No action should be taken.",
+    "New AI requests: " + (snap.paused ? "Paused" : "Allowed"),
+    "Request in progress: " + (snap.active_request ? "Yes" : "No"),
+    "Osher AI uptime: " + Math.floor(snap.uptime_seconds / 60) + " minutes",
+    "Storage available for chat state: " + (snap.state_free_mib / 1024).toFixed(1) + " GiB",
+    "This snapshot does not test provider or host health.",
+  ].join("\n");
+  selectWorkspace(false);
+  currentTabs().push(thread);
+  activateTab(thread);
+});
 byId("choose-workspace").addEventListener("click", () => workspacePicker.showModal());
 byId("starter-server").addEventListener("click", () => selectWorkspace(true));
 byId("starter-history").addEventListener("click", () => {

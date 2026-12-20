@@ -82,7 +82,11 @@
         <div><dt>Storage available</dt><dd id="ops-storage">Checking…</dd></div>
       </dl>
       <p>Pausing stops new requests. In-progress replies can finish, and saved chats stay available.</p>
-      <button id="server-pause" type="button" disabled>Pause new requests</button>
+      <div class="server-actions">
+        <button id="server-snapshot" type="button" disabled title="Draft a chat with this snapshot">Analyze snapshot</button>
+        <button id="server-pause" type="button" disabled>Pause new requests</button>
+      </div>
+      <p class="server-disclosure">Analyze snapshot creates an unsent draft. Review it before sending.</p>
       <p id="server-feedback" role="status"></p>
     </section>
     </main>
