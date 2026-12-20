@@ -176,3 +176,60 @@ body{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidd
 .provider-badge{font-size:.95rem;font-weight:700;letter-spacing:-.02em;padding:.38rem .68rem;color:var(--fg);
   background:var(--rail);border:1px solid var(--line);border-radius:10px;white-space:nowrap}
 @media(max-width:760px){.provider-badge{margin-inline-end:auto}.toolbar .modes{flex:1}}
+
+/* Osher portfolio palette. Continuous glass chrome includes the iOS safe areas. */
+:root{
+  --fg:#151820;--soft:#4e5663;--surface:#fcfbf7;--bg:#f5f3ed;--chat-bg:#f5f3ed;
+  --line:#d4d3ca;--brand:#2449e8;--accent:#2449e8;--tile:#eeece5;--rail:#eeece5;
+  --tab:#e9edff;--user:#e5e9fc;--header-glass:rgb(245 243 237 / .84);
+  --header-fade:rgb(245 243 237 / .98);--ring:#2449e833;
+}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --fg:#edf1fa;--soft:#b9c5dc;--surface:#1c2638;--bg:#111827;--chat-bg:#111827;
+  --line:#42506a;--brand:#a5b8ff;--accent:#3359dd;--tile:#202b40;--rail:#151d31;
+  --tab:#263450;--user:#263450;--header-glass:rgb(17 24 39 / .83);
+  --header-fade:rgb(17 24 39 / .98);--ring:#a5b8ff40;
+}}
+:root[data-theme=dark]{
+  --fg:#edf1fa;--soft:#b9c5dc;--surface:#1c2638;--bg:#111827;--chat-bg:#111827;
+  --line:#42506a;--brand:#a5b8ff;--accent:#3359dd;--tile:#202b40;--rail:#151d31;
+  --tab:#263450;--user:#263450;--header-glass:rgb(17 24 39 / .83);
+  --header-fade:rgb(17 24 39 / .98);--ring:#a5b8ff40;
+}
+html{background:var(--bg)}
+body{height:100vh;height:var(--app-viewport,100dvh);background:var(--bg)}
+.bar-start{display:flex;align-items:center;gap:10px}
+#mobile-menu-slot:empty{display:none}
+.masthead{
+  position:relative;z-index:1;border:0;background:var(--bg);
+  padding-inline:env(safe-area-inset-left) env(safe-area-inset-right);
+}
+.workspace{overflow:clip}
+.toolbar,.mode-note{background:var(--bg)}
+@supports ((-webkit-backdrop-filter:blur(16px)) or (backdrop-filter:blur(16px))){
+  .masthead{background:linear-gradient(180deg,var(--header-glass),var(--header-fade));
+    -webkit-backdrop-filter:saturate(145%) blur(16px);backdrop-filter:saturate(145%) blur(16px)}
+}
+@media(prefers-reduced-transparency:reduce){.masthead{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}}
+#send{color:#fff}
+@media(max-width:760px){
+  .bar{min-height:52px;gap:5px}.bar-start{gap:7px}
+  .masthead .wrap{width:calc(100% - 20px)}
+  .toolbar,.mode-note,.chat-actions,.rename-form{
+    padding-inline:max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-right));
+  }
+  #mobile-menu-slot #saved{display:grid;place-items:center;padding:0;min-width:44px;min-height:44px;background:transparent}
+  #mobile-menu-slot #saved[hidden]{display:none}
+  #history-drawer .history{padding-left:max(14px,env(safe-area-inset-left))}
+  #chat{
+    padding-left:max(13px,env(safe-area-inset-left));
+    padding-right:max(13px,env(safe-area-inset-right));
+  }
+  #composer{
+    padding-left:max(12px,env(safe-area-inset-left));
+    padding-right:max(12px,env(safe-area-inset-right));
+  }
+  .entry textarea{font-size:16px}
+  #settings-dialog input{min-width:18px;min-height:18px;vertical-align:middle}
+  body{-webkit-text-size-adjust:100%}
+}

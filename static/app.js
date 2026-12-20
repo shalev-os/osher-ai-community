@@ -12,10 +12,27 @@ function getPreference(key) {
 function setPreference(key, value) {
   try { localStorage.setItem("osher-ui-" + key, value); } catch { /* storage may be blocked */ }
 }
+const systemTheme = matchMedia("(prefers-color-scheme: dark)");
 function applyAppearance() {
   if (appearance.value === "system") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = appearance.value;
+  const dark = appearance.value === "dark" || (appearance.value === "system" && systemTheme.matches);
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#111827" : "#f5f3ed";
 }
+systemTheme.addEventListener("change", applyAppearance);
+function fitViewport() {
+  if (!window.visualViewport) return;
+  // Keep pinch zoom functional; track the keyboard only at the normal scale.
+  const vv = window.visualViewport;
+  if (mobile.matches && vv.scale === 1) {
+    document.documentElement.style.setProperty("--app-viewport", Math.round(vv.height) + "px");
+  } else {
+    document.documentElement.style.removeProperty("--app-viewport");
+  }
+}
+window.visualViewport?.addEventListener("resize", fitViewport);
+mobile.addEventListener("change", fitViewport);
+fitViewport();
 appearance.value = ["light", "dark"].includes(getPreference("appearance")) ? getPreference("appearance") : "system";
 enterSend.checked = getPreference("enter-to-send") === "true";
 applyAppearance();
@@ -34,8 +51,13 @@ promptBox.addEventListener("keydown", (event) => {
 });
 function placeHistory() {
   if (drawer.open) drawer.close();
-  if (mobile.matches) drawer.append(panel);
-  else byId("sidebar-slot").append(panel);
+  if (mobile.matches) {
+    drawer.append(panel);
+    byId("mobile-menu-slot").append(byId("saved"));
+  } else {
+    byId("sidebar-slot").append(panel);
+    document.querySelector(".toolbar").prepend(byId("saved"));
+  }
 }
 mobile.addEventListener("change", placeHistory);
 placeHistory();

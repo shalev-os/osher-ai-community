@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f5f3ed">
   <title>Osher AI · Private chat</title>
   <link rel="stylesheet" href="./app.css">
   <script src="./app.js" defer></script>
@@ -11,7 +12,7 @@
 <body>
   <header class="masthead">
     <div class="wrap bar">
-      <div class="wordmark" dir="ltr"><strong>SO<span>.</span></strong><span>OSHER AI</span></div>
+      <div class="bar-start"><div id="mobile-menu-slot"></div><div class="wordmark" dir="ltr"><strong>SO<span>.</span></strong><span>OSHER AI</span></div></div>
       <div class="tools"><span id="status" class="status"><i></i> Private chat</span><button type="button" id="settings" class="icon" aria-haspopup="dialog">Settings</button></div>
     </div>
   </header>
@@ -31,7 +32,7 @@
     <main class="wrap content">
     <section class="workspace" aria-label="Chat">
       <div class="toolbar">
-        <button type="button" id="saved" aria-controls="history-drawer" aria-expanded="false" aria-haspopup="dialog" hidden>☰ <span>Chats</span></button>
+        <button type="button" id="saved" aria-label="Chats" aria-controls="history-drawer" aria-expanded="false" aria-haspopup="dialog" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
         <span id="provider-badge" class="provider-badge">OpenAI</span>
         <div id="mode-picker" role="group" aria-label="Choose model" class="modes" hidden>
           <button type="button" data-mode="local" aria-pressed="false"><span>On your server</span><small id="local-model">Local model</small></button>
